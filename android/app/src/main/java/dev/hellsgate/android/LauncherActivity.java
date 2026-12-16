@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Pixel Code launcher. Runs in landscape and does not load the game libraries. */
 public class LauncherActivity extends Activity {
-    private static final int GAME = 1, RESTORE = 2, BACKUP = 3, DRIVER = 4, REPORT = 5, UPDATE = 6;
+    private static final int GAME = 1, RESTORE = 2, BACKUP = 3, DRIVER = 4, REPORT = 5, UPDATE = 6, REPAIR = 7;
     private Uri pendingTree;
     private static final int BG = 0xff0e0e13, CARD = 0xff1b191e, LINE = 0xff393338;
     private static final int INK = 0xfffff2df, MUTED = 0xffc4b5ac, GOLD = 0xffffab63;
@@ -214,6 +214,16 @@ public class LauncherActivity extends Activity {
         TextView launch = action(ready ? "▶   Jogar" : "Importar jogo", true, v -> {
             if (ready && GamePaths.isGameImported(this)) {
                 if (starting) return;
+                try {
+                    BootPair.check(GamePaths.game(this), new File(GamePaths.game(this), "default.xex"));
+                } catch (java.io.IOException error) {
+                    new AlertDialog.Builder(this).setTitle("Verifique o executável e o TU2")
+                        .setMessage(error.getMessage())
+                        .setPositiveButton("Trocar XEX", (d, i) -> pick(REPAIR))
+                        .setNeutralButton("Reimportar", (d, i) -> pick(GAME))
+                        .setNegativeButton("Voltar", null).show();
+                    return;
+                }
                 starting = true;
                 startActivity(GameLaunch.intent(this));
             } else pick(GAME);
@@ -358,7 +368,7 @@ public class LauncherActivity extends Activity {
             i = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
                     .addCategory(Intent.CATEGORY_OPENABLE)
                     .putExtra(Intent.EXTRA_TITLE, "HellsGate-Pixel-" + System.currentTimeMillis() + ".zip");
-        } else if (request == DRIVER || request == UPDATE) {
+        } else if (request == DRIVER || request == UPDATE || request == REPAIR) {
             i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
         } else i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         startActivityForResult(i, request);
@@ -422,6 +432,10 @@ public class LauncherActivity extends Activity {
                                     working.setText(file + "\n" + (done >> 20) + " / " + (total >> 20) + " MB");
                                 }), cancelled, update);
                         message = "Jogo importado.";
+                        break;
+                    case REPAIR:
+                        BootPair.replace(GamePaths.game(this), getContentResolver().openInputStream(uri));
+                        message = "Assinatura compatível. Toque em Jogar.";
                         break;
                     case RESTORE: message = SaveTransfer.importSaves(this, uri); break;
                     case BACKUP: message = SaveTransfer.exportSaves(this, uri); break;

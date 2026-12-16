@@ -707,3 +707,18 @@ index 6845c5e..c11d5b6 100644
  }
  
  void VulkanPipelineCache::DestroyVkPipelineCache() {
+diff --git a/src/system/xex_module.cpp b/src/system/xex_module.cpp
+--- a/src/system/xex_module.cpp
++++ b/src/system/xex_module.cpp
+@@ -204,9 +204,8 @@
+   s.finalize(digest);
+ 
+   if (memcmp(digest, patch_header->digest_source, 0x14) != 0) {
+-    REXLOG_WARN(
+-        "XEX patch signature hash doesn't match base XEX signature hash, patch "
+-        "will likely fail!");
++    REXLOG_ERROR("TU2 incompatible with base XEX signature, aborting before header delta");
++    return 1;
+   }
+ 
+   uint32_t size = module->xex_header()->header_size;

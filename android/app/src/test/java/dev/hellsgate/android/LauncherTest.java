@@ -219,6 +219,7 @@ public class LauncherTest {
         Files.write(new File(game, "default.xex").toPath(), new byte[]{1});
         assertFalse(GamePaths.isGameImported(context));
         Files.write(new File(game, "default.xexp").toPath(), new byte[]{2});
+        makePair(game);
         LauncherActivity a = Robolectric.buildActivity(LauncherActivity.class).setup().get();
         View root = a.findViewById(android.R.id.content);
         assertNotNull(find(root, "Vídeo"));
@@ -290,5 +291,32 @@ public class LauncherTest {
                 Uri.fromFile(new File(source)));
         assertTrue(GamePaths.hasBootFiles(game));
         assertEquals(2205696L, new File(game, "default.xexp").length());
+    }
+
+    private static void makePair(File game) throws Exception {
+        game.mkdirs();
+        java.nio.ByteBuffer exe = java.nio.ByteBuffer.allocate(512);
+        exe.putInt(0, 0x58455832).putInt(8, 320).putInt(16, 24);
+        java.nio.ByteBuffer tu = java.nio.ByteBuffer.allocate(128);
+        tu.putInt(0, 0x58455832).putInt(8, 80).putInt(20, 1).putInt(24, 0x5ff).putInt(28, 32);
+        tu.position(44);
+        tu.put(java.security.MessageDigest.getInstance("SHA-1").digest(new byte[256]));
+        Files.write(new File(game,"default.xex").toPath(), exe.array());
+        Files.write(new File(game,"default.xexp").toPath(), tu.array());
+    }
+
+    @Test public void rejectWrongSignatureAndRecoverWithoutReplacingGame() throws Exception {
+        File game = GamePaths.game(context);
+        makePair(game);
+        File exe = new File(game,"default.xex");
+        byte[] valid = Files.readAllBytes(exe.toPath());
+        byte[] bad = valid.clone();
+        bad[32] = 1;
+        assertThrows(IOException.class, () -> BootPair.replace(game, new java.io.ByteArrayInputStream(bad)));
+        assertArrayEquals(valid, Files.readAllBytes(exe.toPath()));
+        Files.write(exe.toPath(), bad);
+        assertThrows(IOException.class, () -> BootPair.check(game, exe));
+        BootPair.replace(game, new java.io.ByteArrayInputStream(valid));
+        BootPair.check(game, exe);
     }
 }
