@@ -59,6 +59,7 @@ public class LauncherActivity extends Activity {
     private TextView driverLabel;
     private volatile boolean importing;
     private ScrollView panel;
+    private Typeface displayFont;
     private View home;
     private int stagger;
 
@@ -98,7 +99,16 @@ public class LauncherActivity extends Activity {
         view.setText(text);
         view.setTextSize(size);
         view.setTextColor(color);
-        if (bold) view.setTypeface(Typeface.SERIF, Typeface.BOLD);
+        if (bold) {
+            if (displayFont == null) {
+                try {
+                    displayFont = Typeface.createFromAsset(getAssets(), "Cinzel-Bold.ttf");
+                } catch (Exception ignored) {
+                    displayFont = Typeface.SERIF;
+                }
+            }
+            view.setTypeface(displayFont, Typeface.BOLD);
+        }
         return view;
     }
 
@@ -107,7 +117,15 @@ public class LauncherActivity extends Activity {
         button.setText(text);
         button.setTextColor(primary ? Color.WHITE : PARCHMENT);
         button.setTextSize(primary ? 20 : 15);
-        button.setTypeface(Typeface.SERIF, Typeface.BOLD);
+        button.setAllCaps(false);
+        if (displayFont == null) {
+            try {
+                displayFont = Typeface.createFromAsset(getAssets(), "Cinzel-Bold.ttf");
+            } catch (Exception ignored) {
+                displayFont = Typeface.SERIF;
+            }
+        }
+        button.setTypeface(displayFont, Typeface.BOLD);
         button.setBackground(primary ? emberBackground() : cardBackground());
         button.setPadding(dp(18), dp(12), dp(18), dp(12));
         button.setStateListAnimator(null);
@@ -223,9 +241,10 @@ public class LauncherActivity extends Activity {
         left.addView(kicker);
         enter(kicker);
 
-        TextView title = label("HELL'S\nGATE", 64, PARCHMENT, true);
+        TextView title = label("HELL'S\nGATE", 72, Color.rgb(232, 197, 120), true);
         title.setLineSpacing(0, 0.95f);
-        title.setShadowLayer(dp(6), 0, dp(3), Color.argb(200, 255, 80, 0));
+        title.setShadowLayer(dp(8), 0, dp(3), Color.argb(220, 255, 80, 0));
+        title.setLetterSpacing(0.04f);
         left.addView(title);
         enter(title);
 
@@ -246,8 +265,14 @@ public class LauncherActivity extends Activity {
         left.addView(progressBar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        playButton = actionButton("▶  JOGAR", true);
-        playButton.setTextSize(26);
+        playButton = actionButton("▶   JOGAR", false);
+        playButton.setTextSize(30);
+        playButton.setTextColor(Color.rgb(255, 205, 110));
+        GradientDrawable playBg = new GradientDrawable();
+        playBg.setColor(Color.argb(140, 20, 8, 2));
+        playBg.setCornerRadius(dp(10));
+        playBg.setStroke(dp(2), Color.rgb(255, 140, 30));
+        playButton.setBackground(playBg);
         playButton.setOnClickListener(v -> {
             v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90)
                     .withEndAction(() -> startActivity(
@@ -275,21 +300,83 @@ public class LauncherActivity extends Activity {
         homeLayout.addView(menu, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
         String[][] menuDefs = {
-                {"Importar jogo", "Pasta extraída · default.xex"},
-                {"Driver GPU", "Turnip / Adreno"},
-                {"Saves", "Gerenciar progresso"},
-                {"Configurações", "Gráficos e desempenho"}};
+                {"⬇", "Importar jogo", "Pasta extraída · default.xex"},
+                {"▦", "Driver GPU", "Turnip / Adreno"},
+                {"▤", "Saves", "Gerenciar progresso"},
+                {"⚙", "Configurações", "Gráficos e desempenho"}};
         for (String[] def : menuDefs) {
-            Button item = actionButton(def[0] + "\n" + def[1] + "   ›", false);
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            item.setPadding(dp(18), dp(10), dp(18), dp(10));
+            GradientDrawable itemBg = new GradientDrawable();
+            itemBg.setColor(Color.argb(165, 12, 7, 5));
+            itemBg.setCornerRadius(dp(16));
+            itemBg.setStroke(dp(1), Color.argb(140, 212, 175, 55));
+            item.setBackground(itemBg);
+            item.setClickable(true);
+            item.setFocusable(true);
             item.setOnClickListener(v -> showPanel(true));
+
+            TextView icon = label(def[0], 22, GOLD, true);
+            icon.setGravity(Gravity.CENTER);
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(Color.argb(90, 60, 35, 10));
+            circle.setStroke(dp(1), Color.argb(160, 212, 175, 55));
+            icon.setBackground(circle);
+            item.addView(icon, new LinearLayout.LayoutParams(dp(52), dp(52)));
+
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setPadding(dp(16), 0, 0, 0);
+            texts.addView(label(def[1], 21, PARCHMENT, true));
+            texts.addView(label(def[2], 13, ASH, false));
+            item.addView(texts, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            item.addView(label("›", 28, GOLD, true));
+
             LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(76));
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(82));
             mp.setMargins(dp(24), dp(7), 0, dp(7));
             menu.addView(item, mp);
             enter(item);
         }
+
+        // HUD superior direito: FPS da tela, temperatura e bateria reais.
+        TextView hud = label("", 14, PARCHMENT, true);
+        try {
+            android.content.Intent battery = registerReceiver(null,
+                    new android.content.IntentFilter(
+                            android.content.Intent.ACTION_BATTERY_CHANGED));
+            int level = battery.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+            int temp = battery.getIntExtra(
+                    android.os.BatteryManager.EXTRA_TEMPERATURE, 0) / 10;
+            int hz = Math.round(getWindowManager().getDefaultDisplay().getRefreshRate());
+            hud.setText("● " + hz + " FPS    🌡 " + temp + "°C    🔋 " + level + "%");
+        } catch (Exception ignored) {
+            hud.setText("");
+        }
+        GradientDrawable hudBg = new GradientDrawable();
+        hudBg.setColor(Color.argb(165, 12, 7, 5));
+        hudBg.setCornerRadius(dp(28));
+        hudBg.setStroke(dp(1), Color.argb(140, 212, 175, 55));
+        hud.setBackground(hudBg);
+        hud.setPadding(dp(20), dp(10), dp(20), dp(10));
+        FrameLayout.LayoutParams hudParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        hudParams.setMargins(0, dp(18), dp(28), 0);
+        frame.addView(hud, hudParams);
+        enter(hud);
+
+        TextView version = label("v0.8.8-beta · Hell's Gate fan port", 11, ASH, false);
+        FrameLayout.LayoutParams versionParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        versionParams.setMargins(0, 0, dp(28), dp(14));
+        frame.addView(version, versionParams);
 
         // Painel de ajustes (cartões), oculto até tocar num item do menu.
         LinearLayout root = new LinearLayout(this);
