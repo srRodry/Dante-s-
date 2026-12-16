@@ -1,0 +1,49 @@
+diff --git a/src/graphics/vulkan/command_processor.cpp b/src/graphics/vulkan/command_processor.cpp
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -64,6 +64,9 @@
+ REXCVAR_DEFINE_BOOL(vulkan_submit_on_primary_buffer_end, true, "GPU/Vulkan",
+                     "Submit command buffer when PM4 primary buffer ends")
+     .lifecycle(rex::cvar::Lifecycle::kHotReload);
++
++REXCVAR_DEFINE_BOOL(pixel_serial_frames, false, "GPU/Vulkan",
++                    "Retire the previous guest frame before opening the next one");
+ 
+ REXCVAR_DEFINE_BOOL(vulkan_dynamic_rendering, true, "GPU/Vulkan",
+                     "Use VK_KHR_dynamic_rendering for Vulkan GPU emulation when supported by the "
+@@ -5008,6 +5011,8 @@
+     ++fences_awaited;
+   }
+   if (device_lost_) {
++    REXGPU_ERROR("PIXEL VK_ERROR_DEVICE_LOST fence frame={} requested={} completed={}",
++                 frame_current_, await_submission, submission_completed_);
+     if (graphics_system_) {
+       graphics_system_->OnHostGpuLossFromAnyThread(true);
+     }
+@@ -5122,6 +5127,15 @@
+   // is still available, and whether the await was successful.
+   uint64_t await_submission =
+       is_opening_frame ? closed_frame_submissions_[frame_current_ % kMaxFramesInFlight] : 0;
++  // Keep the physical ring at full size. Only the dependency changes.
++  if (is_opening_frame && REXCVAR_GET(pixel_serial_frames)) {
++    if (frame_current_ == 1) {
++      REXGPU_INFO("PIXEL Vulkan serial_frames=1 ring={}", kMaxFramesInFlight);
++    } else {
++      await_submission = std::max(await_submission,
++          closed_frame_submissions_[(frame_current_ - 1) % kMaxFramesInFlight]);
++    }
++  }
+   CheckSubmissionFenceAndDeviceLoss(await_submission);
+   if (device_lost_ || submission_completed_ < await_submission) {
+     return false;
+@@ -5438,7 +5452,9 @@
+       submit_result = dfn.vkQueueSubmit(queue_acquisition.queue(), 1, &submit_info, fence);
+     }
+     if (submit_result != VK_SUCCESS) {
+-      REXGPU_ERROR("Failed to submit a Vulkan command buffer");
++      REXGPU_ERROR("PIXEL Vulkan submit failed result={} frame={} submission={} completed={} serial={}",
++                   int(submit_result), frame_current_, GetCurrentSubmission(), submission_completed_,
++                   bool(REXCVAR_GET(pixel_serial_frames)));
+       if (submit_result == VK_ERROR_DEVICE_LOST && !device_lost_) {
+         device_lost_ = true;
+         if (graphics_system_) {

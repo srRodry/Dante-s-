@@ -21,14 +21,23 @@ final class GameLaunch {
     static String[] arguments(Context context) {
         PerformanceProfile profile = PerformanceProfile.read(GamePaths.prefs(context));
         GamePaths.userData(context).mkdirs();
-        GamePaths.cache(context).mkdirs();
+        boolean hd = profile.size.equals("1120x630") || profile.size.equals("1280x720");
+        boolean classic = GamePaths.prefs(context).getBoolean("classic_render_passes", false);
+        File cache = GamePaths.cache(context);
+        if (hd) {
+            File driver = GpuDriver.library(context);
+            String key = driver == null ? "system" : "custom-" + driver.length() + "-" + driver.lastModified();
+            cache = new File(cache, "hd7/" + profile.size + "/" + key + (classic ? "-classic" : "-dynamic"));
+        }
+        cache.mkdirs();
         // The SDK defaults to <executable folder>/logs, which is the read-only native lib dir.
         File logs = new File(GamePaths.root(context), "logs");
         logs.mkdirs();
         java.util.ArrayList<String> args = new java.util.ArrayList<>(java.util.Arrays.asList(
                 "--game_data_root=" + GamePaths.game(context).getAbsolutePath(),
                 "--user_data_root=" + GamePaths.userData(context).getAbsolutePath(),
-                "--cache_root=" + GamePaths.cache(context).getAbsolutePath(),
+                "--cache_root=" + cache.getAbsolutePath(),
+                "--pixel_serial_frames=" + hd,
                 "--log_file=" + new File(logs, "dantes_inferno.log").getAbsolutePath(),
                 // Empty (the default) disables GPU emulation entirely.
                 "--gpu_plugin=xenos",
@@ -51,7 +60,7 @@ final class GameLaunch {
                 // Classic render passes avoid a large per-vkCmdBeginRendering driver allocation
                 // on Adreno (faster), but are experimental here: optional, off by default.
                 "--vulkan_dynamic_rendering="
-                        + !GamePaths.prefs(context).getBoolean("classic_render_passes", false),
+                        + !classic,
                 "--show_fps_overlay=" + GamePaths.prefs(context).getBoolean("show_fps", false),
                 // Launcher diagnostics option: GPU timestamps around every render pass.
                 "--gpu_timing=" + GamePaths.prefs(context).getBoolean("gpu_timing", false),

@@ -361,7 +361,7 @@ public class LauncherTest {
         assertTrue(args.contains("--vulkan_submit_on_primary_buffer_end=true"));
     }
 
-    @Test public void comparisonOnlyChangesResolution() {
+    @Test public void comparisonPreservesResolutionAndIsolatesHdQueues() {
         java.util.List<String> baseline = null;
         for (PerformanceProfile profile : PerformanceProfile.COMPARISON) {
             profile.apply(settings);
@@ -370,6 +370,10 @@ public class LauncherTest {
             assertTrue(args.remove("--render_resolution=" + profile.size));
             assertTrue(args.contains("--video_mode_refresh_rate=30"));
             assertTrue(args.contains("--vulkan_pipeline_creation_threads=2"));
+            boolean hd = profile != PerformanceProfile.PRESETS[0];
+            assertTrue(args.remove("--pixel_serial_frames=" + hd));
+            assertTrue(args.removeIf(arg -> arg.startsWith("--cache_root=") &&
+                    (hd ? arg.contains("/hd7/" + profile.size + "/") : !arg.contains("/hd7/"))));
             if (baseline == null) baseline = args;
             else assertEquals(baseline, args);
         }
@@ -393,5 +397,33 @@ public class LauncherTest {
         assertTrue(summary, summary.contains("29,53 FPS"));
         assertTrue(summary.contains("29,85 FPS"));
         assertTrue(summary.contains("33 de 8726"));
+    }
+
+    @Test public void hdSelectionPersistsAcrossRestartAndCacheSwitches() {
+        java.util.Set<String> paths = new HashSet<>();
+        for (PerformanceProfile p : PerformanceProfile.COMPARISON) {
+            p.apply(settings);
+            PerformanceProfile.initialize(settings);
+            assertSame(p, PerformanceProfile.read(settings));
+            for (String a : GameLaunch.arguments(context)) {
+                if (a.startsWith("--cache_root=")) paths.add(a);
+            }
+        }
+        assertEquals(3, paths.size());
+        settings.edit().putBoolean("classic_render_passes", true).apply();
+        List<String> args = Arrays.asList(GameLaunch.arguments(context));
+        assertTrue(args.contains("--render_resolution=1280x720"));
+        assertTrue(args.contains("--vulkan_dynamic_rendering=false"));
+        assertTrue(args.contains("--pixel_serial_frames=true"));
+        assertTrue(args.stream().anyMatch(a -> a.endsWith("-classic")));
+    }
+
+    @Test public void deviceLossOnSeparateLineIsReported() throws Exception {
+        File log = SessionReport.file(context);
+        log.getParentFile().mkdirs();
+        Files.write(log.toPath(), (SAMPLE + "\nsubmit failed: Protocol error\n (VK_ERROR_DEVICE_LOST) (object 0)").getBytes(StandardCharsets.UTF_8));
+        assertTrue(SessionReport.read(context).startsWith("Perda do dispositivo Vulkan"));
+        assertTrue(SessionReport.lost("PIXEL Vulkan submit failed result=-4 frame=13"));
+        assertFalse(SessionReport.lost("PIXEL Vulkan submit failed result=-42 frame=13"));
     }
 }

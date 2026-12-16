@@ -29,13 +29,18 @@ final class SessionReport {
         }
     }
 
+    static boolean lost(String text) {
+        return text.contains("Graphics device lost") || text.contains("VK_ERROR_DEVICE_LOST")
+                || text.contains("PIXEL Vulkan submit failed result=-4 ");
+    }
+
     static String read(Context c) {
         try (BufferedReader log = java.nio.file.Files.newBufferedReader(file(c).toPath(), StandardCharsets.UTF_8)) {
             StringBuilder relevant = new StringBuilder();
             String line;
             while ((line = log.readLine()) != null) {
                 if (line.contains("PIXEL guest") || line.contains("Vulkan driver:") ||
-                        line.contains("using the system driver") || line.contains("Graphics device lost")) {
+                        line.contains("using the system driver") || lost(line)) {
                     relevant.append(line).append('\n');
                 }
             }
@@ -76,7 +81,7 @@ final class SessionReport {
         if (text.contains("using the system driver")) summary += "\nO driver personalizado falhou. O sistema assumiu.";
         else if (loaded.find()) summary += "\nBiblioteca carregada: " + new File(loaded.group(1)).getName();
         else summary += "\nSem confirmação de driver personalizado.";
-        if (text.contains("Graphics device lost")) summary += "\nPerda do dispositivo Vulkan. Teste outro driver.";
+        if (lost(text)) summary = "Perda do dispositivo Vulkan. A partida foi interrompida.\n" + summary;
         return summary;
     }
 }

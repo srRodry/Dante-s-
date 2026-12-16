@@ -1,6 +1,6 @@
 # Hell’s Gate para Android · Pixel Code
 
-Versão de teste 0.8.8-pixel.6, código 18. Android 10 ou superior, ARM64, Vulkan 1.1.
+Versão de teste 0.8.8-pixel.7, código 19. Android 10 ou superior, ARM64, Vulkan 1.1.
 O pacote `dev.pixelcode.hellsgate` pode coexistir com o original. Cada instalação tem seus
 próprios arquivos, saves, configurações e caches. O aplicativo não contém a mídia do jogo.
 
@@ -36,6 +36,21 @@ profundidade. Use apenas pacotes de driver confiáveis. É possível alternar en
 importado e o do sistema sem apagar a biblioteca. O jogo roda no processo privado `:game`.
 Ao encerrar a atividade, o processo de jogo termina para reinicializar SDL e o carregador
 Vulkan na próxima partida. O launcher permanece em um processo separado.
+
+## Teste 7
+
+Use **Desempenho → Comparar resolução**. A sessão mantém a resolução escolhida inclusive
+após falha. Em 630p e 720p o plugin aguarda a última submissão do quadro anterior antes
+de abrir outro quadro do jogo. O anel de recursos mantém três posições. Essa espera pode
+reduzir a taxa de quadros. O log do plugin registra `PIXEL Vulkan serial_frames=1`.
+Os caches HD são separados por resolução, identificação local do driver e modo de renderização.
+A primeira execução de cada combinação pode compilar shaders. Os caches de 540p e os saves
+são preservados. A perda do dispositivo Vulkan aparece no resumo mesmo quando o driver
+emite o código em uma linha separada.
+
+Para validar, abra cada resolução duas vezes, repita o mesmo trecho por cinco minutos e
+exporte o diagnóstico antes de iniciar a próxima sessão. Confirme a resolução do buffer no
+registro e verifique se ocorre perda do dispositivo ou distorção. A validação física está pendente.
 
 ## Teste 6
 
@@ -114,7 +129,7 @@ sdk=thirdparty/rexglue-sdk
 git clone --branch v0.10.0 --depth 1 https://github.com/rexglue/rexglue-sdk.git "$sdk"
 git -C "$sdk" submodule update --init --depth 1 --jobs 4 -- \
   thirdparty/{cli11,libmspack,FFmpeg,tomlplusplus,simde,xxHash,spdlog,fmt,utfcpp,imgui,sdl3,vulkan-headers,vulkan-memory-allocator,spirv-headers,spirv-tools,glslang,o1heap,inja}
-for patch in rexglue-sdk-v0.10.0 rexglue-sdk-android rexglue-sdk-pixel-android rexglue-sdk-pixel-pacing rexglue-sdk-pixel-efficiency; do
+for patch in rexglue-sdk-v0.10.0 rexglue-sdk-android rexglue-sdk-pixel-android rexglue-sdk-pixel-pacing rexglue-sdk-pixel-efficiency rexglue-sdk-pixel-hd; do
   git -C "$sdk" apply "$PWD/patches/sdk/$patch.patch"
 done
 ```

@@ -198,13 +198,13 @@ public class LauncherActivity extends Activity {
         labelState.setPadding(dp(9), 0, 0, 0);
         state.addView(labelState);
         body.addView(state);
-        if (ready && GpuDriver.library(this) != null) {
+        if (ready) {
             new Thread(() -> {
                 if (SessionReport.read(this).contains("Perda do dispositivo Vulkan")) {
                     runOnUiThread(() -> {
-                        labelState.setText("Falha Vulkan anterior. Revisar driver  ›");
+                        labelState.setText("Falha Vulkan anterior. Ver diagnóstico  ›");
                         labelState.setTextColor(GOLD);
-                        state.setOnClickListener(v -> show(1));
+                        state.setOnClickListener(v -> show(3));
                     });
                 }
             }, "last-driver").start();
@@ -244,7 +244,7 @@ public class LauncherActivity extends Activity {
 
     private void performance(LinearLayout body) {
         PerformanceProfile profile = PerformanceProfile.read(prefs);
-        section(body, "Perfil de execução");
+        section(body, "Perfil de execução · " + profile.title + " · " + profile.summary());
         LinearLayout presets = row();
         for (PerformanceProfile p : PerformanceProfile.PRESETS) {
             LinearLayout item = column();
@@ -272,10 +272,10 @@ public class LauncherActivity extends Activity {
             sizes.addView(action(label, candidate == profile, v -> {
                 candidate.apply(prefs);
                 show(1);
-            }), flex());
+            }), new LinearLayout.LayoutParams(0, FULL, 1));
         }
         body.addView(sizes, FULL, dp(49));
-        hint(body, "Bilinear e 2 threads nos três modos. Mantém o driver e desativa os ajustes experimentais.");
+        hint(body, "Bilinear e 2 threads. Em 630p e 720p, o Vulkan aguarda o quadro anterior e usa caches separados.");
         section(body, "Imagem e processamento");
         choice(body, "Resolução interna", "render_size", PerformanceProfile.SIZES,
                 new String[]{"640 × 360","800 × 450","960 × 540","1280 × 720","1120 × 630"}, profile.size);
