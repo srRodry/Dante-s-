@@ -36,6 +36,7 @@ final class PerformanceProfile {
     void apply(SharedPreferences p) {
         p.edit().putString("render_size", size).putBoolean("lock_30fps", lock30)
                 .putString("workers", workers).putString("upscaler", filter)
+                .putBoolean("batch", false).putBoolean("vblank60", false).putBoolean("stereo", false)
                 .putBoolean("protection_shadow", false).putBoolean("classic_render_passes", false)
                 .apply();
     }
@@ -50,7 +51,8 @@ final class PerformanceProfile {
         String workers = valid(p.getString("workers", ""), WORKERS, "2");
         boolean lock30 = p.getBoolean("lock_30fps", !p.contains("render_size"));
         String filter = valid(p.getString("upscaler", ""), GamePaths.UPSCALER_OPTIONS, "Bilinear");
-        if (!p.getBoolean("classic_render_passes", false) && !p.getBoolean("protection_shadow", false)) {
+        if (!p.getBoolean("batch", false) && !p.getBoolean("stereo", false)
+                && !(lock30 && p.getBoolean("vblank60", false)) && !p.getBoolean("classic_render_passes", false) && !p.getBoolean("protection_shadow", false)) {
             for (PerformanceProfile preset : PRESETS) {
                 if (size.equals(preset.size) && lock30 == preset.lock30
                         && workers.equals(preset.workers) && filter.equals(preset.filter)) return preset;

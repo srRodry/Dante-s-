@@ -342,4 +342,22 @@ public class LauncherTest {
         assertTrue(GamePaths.hasBootFiles(game));
         assertArrayEquals(Files.readAllBytes(new File(source).toPath()), Files.readAllBytes(new File(game,"default.xex").toPath()));
     }
+
+    @Test public void pacingAndAudioAreIndependentOfSimulationAndResetWithPreset() {
+        PerformanceProfile.PRESETS[2].apply(settings);
+        settings.edit().putBoolean("vblank60", true).putBoolean("batch", true).putBoolean("stereo", true).apply();
+        List<String> args = Arrays.asList(GameLaunch.arguments(context));
+        assertTrue(args.contains("--target_fps=60"));
+        assertTrue(args.contains("--video_mode_refresh_rate=30"));
+        assertTrue(args.contains("--render_resolution=1280x720"));
+        assertTrue(args.contains("--pixel_stereo=true"));
+        assertTrue(args.contains("--vulkan_submit_on_primary_buffer_end=false"));
+        settings.edit().putBoolean("lock_30fps", false).apply();
+        assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--target_fps=0"));
+        PerformanceProfile.PRESETS[2].apply(settings);
+        args = Arrays.asList(GameLaunch.arguments(context));
+        assertTrue(args.contains("--target_fps=0"));
+        assertTrue(args.contains("--pixel_stereo=false"));
+        assertTrue(args.contains("--vulkan_submit_on_primary_buffer_end=true"));
+    }
 }

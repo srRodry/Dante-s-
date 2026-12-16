@@ -296,7 +296,13 @@ public class LauncherActivity extends Activity {
         body.addView(drivers);
         hint(body, "Use somente bibliotecas ARM64 de origem confiável. O driver do sistema fica disponível para retorno.");
         section(body, "Experimental");
-        hint(body, "Estes ajustes podem causar travamentos ou falhas gráficas. Um perfil predefinido desliga ambos.");
+        hint(body, "Estes ajustes podem causar travamentos ou falhas gráficas. Um perfil predefinido desliga todos.");
+        if (profile.lock30) {
+            toggle(body, "VBlank a 60 Hz com meta de 30 FPS", "vblank60");
+            hint(body, "Teste se o jogo fica preso em 15 FPS. Desative se o movimento ou o áudio acelerar.");
+        }
+        toggle(body, "Saída estéreo em vez de multicanal", "stereo");
+        toggle(body, "Agrupar envios Vulkan", "batch");
         toggle(body, "Render passes clássicos", "classic_render_passes");
         toggle(body, "Rastreamento rápido de memória", "protection_shadow");
         if (GpuDriver.library(this) != null) {
@@ -344,6 +350,10 @@ public class LauncherActivity extends Activity {
         section(body, "Dispositivo");
         hint(body, Build.MODEL + "   ·   Android " + Build.VERSION.RELEASE + "   ·   Estado térmico: "
                 + (level >= 0 && level < levels.length ? levels[level] : "Indisponível"));
+        body.addView(action("Usar diagnóstico leve", false, v -> {
+            prefs.edit().putBoolean("gpu_timing", false).putBoolean("profiler", false).apply();
+            show(3);
+        }), FULL, dp(48));
         toggle(body, "Analisar threads e capturar logcat", "profiler");
         toggle(body, "Medir tempo de GPU por passe", "gpu_timing");
         hint(body, "As duas medições avançadas aumentam a carga. Use-as apenas para investigar problemas.");
@@ -497,7 +507,7 @@ public class LauncherActivity extends Activity {
         control.setMinHeight(dp(51));
         control.setOnCheckedChangeListener((v, checked) -> {
             prefs.edit().putBoolean(key, checked).apply();
-            if (key.equals("protection_shadow") || key.equals("classic_render_passes")) show(page);
+            if (key.equals("vblank60") || key.equals("batch") || key.equals("stereo") || key.equals("protection_shadow") || key.equals("classic_render_passes")) show(page);
         });
         parent.addView(control, FULL, WRAP);
         parent.addView(rule(), FULL, 1);

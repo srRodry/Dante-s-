@@ -43,6 +43,9 @@ final class GameLaunch {
                 "--audio_maxqframes=32",
                 // The game simulates at the guest video refresh rate: 30 gives a true 30 fps mode.
                 "--video_mode_refresh_rate=" + profile.fps(),
+                "--target_fps=" + (profile.lock30 && GamePaths.prefs(context).getBoolean("vblank60", false) ? "60" : "0"),
+                "--pixel_stereo=" + GamePaths.prefs(context).getBoolean("stereo", false),
+                "--vulkan_submit_on_primary_buffer_end=" + !GamePaths.prefs(context).getBoolean("batch", false),
                 "--render_resolution=" + profile.size,
                 "--vulkan_pipeline_creation_threads=" + profile.workers,
                 // Classic render passes avoid a large per-vkCmdBeginRendering driver allocation

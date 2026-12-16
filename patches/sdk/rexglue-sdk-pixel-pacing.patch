@@ -1,0 +1,153 @@
+diff --git a/src/system/xmemory.cpp b/src/system/xmemory.cpp
+--- a/src/system/xmemory.cpp
++++ b/src/system/xmemory.cpp
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cstring>
+ #include <utility>
+ 
+@@ -655,10 +656,13 @@
+           reinterpret_cast<uintptr_t>(host_address) & ~(uintptr_t(host_page_size - 1));
+       if (rex::memory::Protect(reinterpret_cast<void*>(page_base), host_page_size,
+                                rex::memory::PageAccess::kReadWrite, nullptr)) {
+-        REXSYS_WARN(
+-            "Recovered stale physical page protection for guest {:08X} (host {:016X}, "
+-            "guest_protect {:08X})",
+-            virtual_address, static_cast<uint64_t>(page_base), guest_protect);
++        // Keep the repair intact. Summarize repetitive diagnostics in the fault path.
++        static std::atomic<uint32_t> recoveries{0};
++        const uint32_t count = recoveries.fetch_add(1, std::memory_order_relaxed) + 1;
++        if (count <= 3 || !(count & 127)) {
++          REXSYS_WARN("Recovered stale physical page protection count={} guest={:08X} protect={:08X}",
++                      count, virtual_address, guest_protect);
++        }
+         return true;
+       }
+     }
+diff --git a/src/graphics/graphics_system.cpp b/src/graphics/graphics_system.cpp
+--- a/src/graphics/graphics_system.cpp
++++ b/src/graphics/graphics_system.cpp
+@@ -171,7 +171,7 @@
+         uint64_t last_frame_time = chrono::Clock::QueryGuestTickCount();
+         uint32_t iterations = 0;
+         while (vsync_worker_running_) {
+-          if (++iterations % 250 == 0) vsync_interval_ticks = vsync_interval();
++          if (++iterations % 32 == 0) vsync_interval_ticks = vsync_interval();
+           uint64_t current_time = chrono::Clock::QueryGuestTickCount();
+           uint64_t interval_ticks =
+               REXCVAR_GET(vsync) ? vsync_interval_ticks : no_vsync_interval_ticks;
+@@ -182,7 +182,13 @@
+           if (chrono::Clock::guest_time_scalar() > 1.0) {
+             rex::thread::MaybeYield();
+           } else {
+-            rex::thread::Sleep(std::chrono::milliseconds(1));
++            // Recheck time after interrupt handling. Leave slack before the next tick.
++            const auto tick = chrono::Clock::QueryGuestTickCount();
++            const auto elapsed = tick - last_frame_time;
++            if (elapsed >= interval_ticks) continue;
++            const auto left_us = (interval_ticks - elapsed) * 1000000ULL / guest_tick_frequency;
++            const auto nap = left_us > 800 ? left_us - 500 : left_us;
++            rex::thread::Sleep(std::chrono::microseconds(std::clamp<uint64_t>(nap, 100, 8000)));
+           }
+         }
+         return 0;
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -1134,19 +1134,28 @@
+     REXCVAR_SET(gpu_pass_trace_frames, REXCVAR_GET(gpu_pass_trace_frames) - 1);
+   }
+ 
++  using SwapClock = std::chrono::steady_clock;
++  const auto entered = SwapClock::now();
++  bool blocked = false;
++  bool timed_out = false;
++  uint32_t ticks = 0;
+   if (REXCVAR_GET(vsync)) {
+     // One swap per vblank tick, matching hardware flip timing. Blocking the
+     // CP here paces the guest through ring-buffer backpressure.
+     std::unique_lock<std::mutex> lock(vblank_mutex_);
+     uint32_t tick = vblank_counter_.load(std::memory_order_relaxed);
+     if (tick == last_swap_vblank_tick_) {
+-      vblank_cv_.wait_for(lock, std::chrono::milliseconds(50), [this, tick] {
++      blocked = true;
++      timed_out = !vblank_cv_.wait_for(lock, std::chrono::milliseconds(50), [this, tick] {
+         return vblank_counter_.load(std::memory_order_relaxed) != tick;
+       });
+     }
+-    last_swap_vblank_tick_ = vblank_counter_.load(std::memory_order_relaxed);
+-  }
+-
++    const uint32_t at_swap = vblank_counter_.load(std::memory_order_relaxed);
++    ticks = at_swap - last_swap_vblank_tick_;
++    last_swap_vblank_tick_ = at_swap;
++  }
++
++  const auto released = SwapClock::now();
+   IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
+ 
+   ++counter_;
+@@ -1158,8 +1167,17 @@
+   static thread_local pixel::FrameWindow window;
+   const auto now = steady_clock::now();
+   if (previous != steady_clock::time_point{}) {
++    static thread_local uint64_t waits, timeouts, multi, wait_us, issue_us;
++    waits += blocked;
++    timeouts += timed_out;
++    multi += ticks >= 2;
++    wait_us += duration_cast<microseconds>(released - entered).count();
++    issue_us += duration_cast<microseconds>(now - released).count();
+     window.Add(duration_cast<microseconds>(now - previous).count());
+     if (window.total_us >= 5000000) {
++      REXGPU_INFO("PIXEL pacing frames={} blocked={} timeout={} ticks_ge2={} avg_wait_us={} avg_issue_us={}",
++                  window.frames, waits, timeouts, multi, wait_us / window.frames, issue_us / window.frames);
++      waits = timeouts = multi = wait_us = issue_us = 0;
+       REXGPU_INFO("PIXEL guest fps={:.1f} frames={} time_us={} p95_ms={} p99_ms={} "
+                   "max_ms={:.1f} over50={} front={}x{}",
+                   window.frames * 1e6 / window.total_us, window.frames, window.total_us,
+diff --git a/src/audio/sdl/sdl_audio_driver.cpp b/src/audio/sdl/sdl_audio_driver.cpp
+--- a/src/audio/sdl/sdl_audio_driver.cpp
++++ b/src/audio/sdl/sdl_audio_driver.cpp
+@@ -24,6 +24,7 @@
+ #include <rex/perf/counter.h>
+ #include <SDL3/SDL.h>
+ 
++REXCVAR_DEFINE_BOOL(pixel_stereo, false, "Audio", "Use stereo output on Android");
+ REXCVAR_DEFINE_BOOL(audio_mute, false, "Audio", "Mute audio output");
+ 
+ namespace rex::audio::sdl {
+@@ -53,8 +54,8 @@
+   SDL_AudioSpec obtained_spec = {};
+   desired_spec.freq = frame_frequency_;
+   desired_spec.format = SDL_AUDIO_F32LE;
+-  desired_spec.channels = frame_channels_;
+-  sdl_device_channels_ = frame_channels_;
++  desired_spec.channels = REXCVAR_GET(pixel_stereo) ? 2 : frame_channels_;
++  sdl_device_channels_ = desired_spec.channels;
+   sdl_stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &desired_spec,
+                                           SDLCallback, this);
+   if (!sdl_stream_) {
+@@ -75,7 +76,7 @@
+ 
+   // A 1-channel device gets the stereo fold too, then SDL collapses to mono.
+   // Handing it a 6ch stream instead would use SDL's own downmix.
+-  if (obtained_spec.channels <= 2) {
++  if (obtained_spec.channels <= 2 && desired_spec.channels != 2) {
+     SDL_DestroyAudioStream(sdl_stream_);
+     sdl_stream_ = nullptr;
+     desired_spec.channels = 2;
+@@ -168,8 +169,9 @@
+     return;
+   }
+   // Snapshot once. A change mid-callback would split the frame across two mixes.
+-  const StereoFold fold = GetStereoFold();
+-  const SurroundMix mix = GetSurroundMix();
++  const bool stereo = driver->sdl_device_channels_ == 2;
++  const StereoFold fold = stereo ? GetStereoFold() : StereoFold{};
++  const SurroundMix mix = stereo ? SurroundMix{} : GetSurroundMix();
+   const float gain = GetOutputGain();
+   const bool muted = REXCVAR_GET(audio_mute);
+   while (additional_amount > 0) {

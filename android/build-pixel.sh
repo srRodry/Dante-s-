@@ -8,7 +8,8 @@ digest=8ec881a349371e1408525ba4a98bd77d5da46df6f1c2c6f3e606f2aa9703c460
 printf '%s  %s\n' "$digest" "$base" | sha256sum --check -
 sdk="$root/thirdparty/rexglue-sdk"
 test "$(git -C "$sdk" rev-parse HEAD)" = f5337cdc947ff6d4c4196737e2c807a48f2a1fc2
-git -C "$sdk" apply --reverse --check "$root/patches/sdk/rexglue-sdk-pixel-android.patch"
+git -C "$sdk" apply --reverse --check --exclude=src/graphics/command_processor.cpp --exclude=src/audio/sdl/sdl_audio_driver.cpp "$root/patches/sdk/rexglue-sdk-pixel-android.patch"
+git -C "$sdk" apply --reverse --check "$root/patches/sdk/rexglue-sdk-pixel-pacing.patch"
 ndk="${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to NDK r28c}"
 grep -q 'Pkg.Revision = 28.2.13676358' "$ndk/source.properties"
 tools="${BUILD_TOOLS_DIR:-${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/35.0.0}"
@@ -37,8 +38,8 @@ done
 sed 's/<manifest xmlns:android=/<manifest package="dev.pixelcode.hellsgate" xmlns:android=/' \
     "$src/AndroidManifest.xml" > "$work/AndroidManifest.xml"
 "$tools/aapt2" compile --dir "$src/res" -o "$work/res.zip"
-"$tools/aapt2" link --min-sdk-version 29 --target-sdk-version 35 --version-code 16 \
-    --version-name 0.8.8-pixel.4 -I "$platform" --manifest "$work/AndroidManifest.xml" \
+"$tools/aapt2" link --min-sdk-version 29 --target-sdk-version 35 --version-code 17 \
+    --version-name 0.8.8-pixel.5 -I "$platform" --manifest "$work/AndroidManifest.xml" \
     -A "$src/assets" -o "$work/unsigned.apk" "$work/res.zip"
 mapfile -d '' sources < <(find "$src/java" "$sdk/thirdparty/sdl3/android-project/app/src/main/java" -name '*.java' -print0)
 java -m jdk.compiler/com.sun.tools.javac.Main -source 11 -target 11 -encoding UTF-8 \
@@ -64,7 +65,7 @@ if [[ ! -f "$key" ]]; then
      keytool -genkeypair -alias pixel-test -keyalg RSA -keysize 3072 -validity 10950 \
         -keystore "$key" -storepass android -keypass android -dname "CN=Pixel Code Android Test, O=Pixel Code, C=BR")
 fi
-target="$out/HellsGate-Pixel-0.8.8-test4-arm64.apk"
+target="$out/HellsGate-Pixel-0.8.8-test5-arm64.apk"
 "$tools/apksigner" sign --ks "$key" --ks-pass pass:android --v4-signing-enabled false \
     --out "$target" "$work/aligned.apk"
 "$tools/apksigner" verify --verbose "$target"

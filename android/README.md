@@ -1,6 +1,6 @@
 # Hell’s Gate para Android · Pixel Code
 
-Versão de teste 0.8.8-pixel.4, código 16. Android 10 ou superior, ARM64, Vulkan 1.1.
+Versão de teste 0.8.8-pixel.5, código 17. Android 10 ou superior, ARM64, Vulkan 1.1.
 O pacote `dev.pixelcode.hellsgate` pode coexistir com o original. Cada instalação tem seus
 próprios arquivos, saves, configurações e caches. O aplicativo não contém a mídia do jogo.
 
@@ -26,7 +26,7 @@ próprios arquivos, saves, configurações e caches. O aplicativo não contém a
 
 Os nomes representam objetivos. A taxa observada depende da cena, do driver e do aparelho.
 O perfil Original reproduz as configurações de vídeo da base usando o mesmo runtime modificado.
-A escolha de um perfil desativa os dois ajustes experimentais. A seleção do driver é independente.
+A escolha de um perfil desativa os ajustes experimentais. A seleção do driver é independente.
 O modo de 30 FPS altera a simulação e pode tornar os menus mais lentos. A preferência de tela
 a 60 Hz é uma sugestão ao Android em painéis que oferecem esse modo na mesma resolução.
 
@@ -36,6 +36,29 @@ profundidade. Use apenas pacotes de driver confiáveis. É possível alternar en
 importado e o do sistema sem apagar a biblioteca. O jogo roda no processo privado `:game`.
 Ao encerrar a atividade, o processo de jogo termina para reinicializar SDL e o carregador
 Vulkan na próxima partida. O launcher permanece em um processo separado.
+
+## Teste 5
+
+O temporizador de VBlank ajusta a espera ao próximo pulso. A recuperação de páginas continua
+ativa e registra as três primeiras ocorrências e depois uma a cada 128. Os controles
+experimentais ficam desligados até a seleção manual.
+
+Em **Diagnóstico**, use **Usar diagnóstico leve**. Em **Desempenho**, selecione Qualidade.
+Compare o mesmo trecho de combate por 90 segundos após aquecer o cache, exportando o ZIP
+antes de cada nova partida. Na segunda rodada ative apenas **VBlank a 60 Hz com meta de 30 FPS**.
+Isso altera os pulsos internos mantendo o modo de vídeo de 30 Hz. Desative se a velocidade
+ou o som mudar. A preferência de tela do Android é independente.
+
+Cada janela PIXEL pacing indica quantos quadros aguardaram um pulso, quantas esperas expiraram,
+quantas trocas atravessaram pelo menos dois pulsos e os tempos médios de espera e de IssueSwap
+em microssegundos por quadro. Com pulsos a 60 Hz, dois pulsos por quadro a 30 FPS são normais.
+O tempo em IssueSwap inclui trabalho da CPU e não mede isoladamente a GPU.
+
+Teste separadamente a saída estéreo e o agrupamento de envios Vulkan. O primeiro altera
+a mistura de saída do SDL, sem alterar o processamento interno do jogo. O segundo evita o envio
+automático no fim de cada buffer primário e pode aumentar latência. Selecionar o perfil outra vez
+restaura os padrões. Os testes opcionais usam PIXEL_STANDALONE_XEX e PIXEL_TU_ZIP apontando
+para arquivos locais.
 
 ## Medição
 
@@ -75,7 +98,7 @@ sdk=thirdparty/rexglue-sdk
 git clone --branch v0.10.0 --depth 1 https://github.com/rexglue/rexglue-sdk.git "$sdk"
 git -C "$sdk" submodule update --init --depth 1 --jobs 4 -- \
   thirdparty/{cli11,libmspack,FFmpeg,tomlplusplus,simde,xxHash,spdlog,fmt,utfcpp,imgui,sdl3,vulkan-headers,vulkan-memory-allocator,spirv-headers,spirv-tools,glslang,o1heap,inja}
-for patch in rexglue-sdk-v0.10.0 rexglue-sdk-android rexglue-sdk-pixel-android; do
+for patch in rexglue-sdk-v0.10.0 rexglue-sdk-android rexglue-sdk-pixel-android rexglue-sdk-pixel-pacing; do
   git -C "$sdk" apply "$PWD/patches/sdk/$patch.patch"
 done
 ```
