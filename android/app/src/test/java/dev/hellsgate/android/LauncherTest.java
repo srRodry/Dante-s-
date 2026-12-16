@@ -884,7 +884,7 @@ public class LauncherTest {
     }
 
     @Test public void atmosphericSettingsRemainOptional(){
-        settings.edit().putBoolean("motion",false).putBoolean("ambient_sound",false).apply();
+        settings.edit().putBoolean("motion",false).putBoolean("ambient_sound_v15",false).apply();
         LauncherActivity a=Robolectric.buildActivity(LauncherActivity.class).setup().get();
         a.show(1);
         View root=a.findViewById(android.R.id.content);
@@ -908,6 +908,23 @@ public class LauncherTest {
         assertTrue(peak<32767);
     }
 
+    @Test public void gameAudioDiagnosticsAreValidatedAndReferenceStaysStock(){
+        settings.edit().putString("game_audio_backend","openslES").putString("game_audio_queue","64")
+                .putBoolean("game_audio_mute",true).apply();
+        Intent normal=GameLaunch.intent(context);
+        assertEquals("openslES",normal.getStringExtra("audio_backend"));
+        List<String> flags=Arrays.asList(normal.getStringArrayExtra("arguments"));
+        assertTrue(flags.contains("--audio_maxqframes=64"));
+        assertTrue(flags.contains("--audio_mute=true"));
+        Intent reference=GameLaunch.intent(context,true);
+        assertEquals("auto",reference.getStringExtra("audio_backend"));
+        List<String> stock=Arrays.asList(reference.getStringArrayExtra("arguments"));
+        assertTrue(stock.contains("--audio_maxqframes=32"));
+        assertFalse(stock.contains("--audio_mute=true"));
+        settings.edit().putString("game_audio_backend","invalid").putString("game_audio_queue","999").apply();
+        assertEquals("auto",GameLaunch.intent(context).getStringExtra("audio_backend"));
+        assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--audio_maxqframes=32"));
+    }
     @Test public void skipOpeningDoesNotStartGame(){
         LauncherActivity a=Robolectric.buildActivity(LauncherActivity.class).setup().get();
         a.gate.transition(null);

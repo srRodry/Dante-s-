@@ -81,7 +81,7 @@ public class LauncherActivity extends Activity {
         boolean active=resumed&&hasWindowFocus()&&!starting&&task==0;
         if(atmosphere!=null)atmosphere.running(active);
         if(gate!=null)gate.running(active);
-        if(ambient!=null)ambient.running(active&&prefs.getBoolean("ambient_sound",true));
+        if(ambient!=null)ambient.running(active&&prefs.getBoolean("ambient_sound_v15",false));
     }
     protected void onSaveInstanceState(Bundle b){
         b.putInt("page",page);b.putParcelable("pendingTree",pendingTree);super.onSaveInstanceState(b);
@@ -258,8 +258,15 @@ public class LauncherActivity extends Activity {
         }
         body.addView(quick);gap(body,9);
         toggle(body,"Animações e inclinação","motion");toggle(body,"Resposta tátil","haptics");
-        toggle(body,"Ambiência sonora do launcher","ambient_sound");
+        toggle(body,"Ambiência sonora do launcher","ambient_sound_v15");
         toggle(body,"Ícones de ações nos controles","touch_action_icons");
+        section(body,"Áudio do jogo");
+        choice(body,"Saída SDL","game_audio_backend",new String[]{"auto","AAudio","openslES"},
+                new String[]{"Automática (original)","AAudio (teste)","OpenSL ES (teste)"},"auto");
+        choice(body,"Fila de áudio","game_audio_queue",new String[]{"32","48","64"},
+                new String[]{"32 quadros (original)","48 quadros (teste)","64 quadros (teste)"},"32");
+        toggle(body,"Silenciar jogo (diagnóstico)","game_audio_mute");
+        hint(body,"Teste uma opção por vez. Se não houver áudio ou o jogo falhar, retorne à saída automática. O modo padrão oficial ignora esses ajustes.");
         hint(body,"Use o direcional para navegar, A para confirmar e B para voltar. Em Ira, compare as cinco resoluções e acesse o perfil Original.");
     }
     private void launchGame(boolean reference) {
@@ -624,7 +631,7 @@ public class LauncherActivity extends Activity {
 
     private void toggle(LinearLayout parent, String title, String key) {
         Switch control = new Switch(this);
-        control.setChecked(prefs.getBoolean(key, key.equals("motion") || key.equals("haptics") || key.equals("prefer60") || key.equals("seed_cache") || key.equals("ambient_sound") || key.equals("touch_action_icons")));
+        control.setChecked(prefs.getBoolean(key, key.equals("motion") || key.equals("haptics") || key.equals("prefer60") || key.equals("seed_cache") || key.equals("touch_action_icons")));
         control.setText(title);
         control.setTextSize(15);
         control.setTextColor(INK);
@@ -635,7 +642,7 @@ public class LauncherActivity extends Activity {
         control.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xff86431e,0xff493a32}));
         control.setOnCheckedChangeListener((v, checked) -> {
             prefs.edit().putBoolean(key, checked).apply();
-            if(key.equals("motion")||key.equals("ambient_sound"))syncAtmosphere();
+            if(key.equals("motion")||key.equals("ambient_sound_v15"))syncAtmosphere();
             if (key.equals("vblank60") || key.equals("batch") || key.equals("protection_shadow")
                     || key.equals("classic_render_passes") || key.equals("show_fps")) show(page);
         });

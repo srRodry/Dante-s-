@@ -1,0 +1,3 @@
+# Test 15 – audio isolation
+
+Launcher ambience defaults OFF on upgrade (new preference key); reduced procedural noise if re-enabled. The game retains the verified upstream native runtime. Native diagnostics expose automatic / AAudio / OpenSL ES (availability depends on packaged SDL), queue 32/48/64, and a mute toggle. Test one variable at a time. The official reference bypasses overrides. Logs record requested backend, queue, native mute flag and Android output format/device info. A distorted stream is not yet diagnosed: export logs and compare mute, automatic output, and alternate backend. No native binary changes or proven hardware fix.

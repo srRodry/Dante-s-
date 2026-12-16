@@ -41,6 +41,7 @@ public class HellsGateActivity extends SDLActivity {
         DiagLog.line("PIXEL test=" + SessionRecord.TEST_NUMBER + " host=" + android.app.Application.getProcessName()
                 + " pid=" + android.os.Process.myPid() + " stage=before_sdl");
         DiagLog.startSession(getIntent().getBooleanExtra("profiler", false));
+        configureAudio();
         super.onCreate(savedInstanceState);
         DiagLog.line("PIXEL stage=sdl_created");
         if (getIntent().getBooleanExtra("prefer60", false)) {
@@ -67,6 +68,30 @@ public class HellsGateActivity extends SDLActivity {
             // Register the virtual pad once SDL is running so the game sees it from the start.
             touchControls.postDelayed(registerPad, 3000);
         }
+    }
+
+    private void configureAudio(){
+        String backend=getIntent().getStringExtra("audio_backend");
+        if(backend==null)backend="auto";
+        try{
+            // Before SDL initialization; use exact backend names from pinned SDL3.
+            if("AAudio".equals(backend)||"openslES".equals(backend))
+                android.system.Os.setenv("SDL_AUDIO_DRIVER",backend,true);
+            else android.system.Os.unsetenv("SDL_AUDIO_DRIVER");
+            DiagLog.line("PIXEL audio requested_backend="+backend);
+        }catch(android.system.ErrnoException|RuntimeException ex){
+            DiagLog.line("PIXEL audio environment failed="+ex.getClass().getSimpleName());
+        }
+        try{
+            android.media.AudioManager am=getSystemService(android.media.AudioManager.class);
+            if(am!=null){
+                DiagLog.line("PIXEL audio output_rate="+am.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
+                    +" frames_per_buffer="+am.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER));
+                for(android.media.AudioDeviceInfo device:am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS))
+                    DiagLog.line("PIXEL audio output_type="+device.getType()+" rates="+java.util.Arrays.toString(device.getSampleRates())
+                        +" channels="+java.util.Arrays.toString(device.getChannelCounts()));
+            }
+        }catch(RuntimeException ex){DiagLog.line("PIXEL audio output info unavailable");}
     }
 
     private TouchControlsView touchControls;

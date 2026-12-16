@@ -15,7 +15,7 @@ import java.util.Properties;
 
 /** Saved before SDL loads, so a native crash or a system kill cannot erase the launch request. */
 final class SessionRecord {
-    static final int TEST_NUMBER = 13;
+    static final int TEST_NUMBER = 15;
     static final String BUILD = "0.8.8-pixel." + TEST_NUMBER;
 
     private SessionRecord() {}
@@ -78,7 +78,7 @@ final class SessionRecord {
         props.setProperty("process", Application.getProcessName());
         props.setProperty("pid", Integer.toString(android.os.Process.myPid()));
         props.setProperty("start", Long.toString(System.currentTimeMillis()));
-        for (String key : new String[]{"size", "profile", "driver"}) {
+        for (String key : new String[]{"size", "profile", "driver", "audio_backend"}) {
             String value = intent.getStringExtra(key);
             if (value != null) props.setProperty(key, value);
         }

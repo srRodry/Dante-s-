@@ -61,8 +61,8 @@ final class InfernalAudio {
             double t=i/(double)RATE, envelope=.65+.22*Math.sin(2*Math.PI*t/4);
             double noise=rng.nextDouble()*2-1;low=low*.985+noise*.015;
             double crack=noise-previous;previous=noise;
-            double rumble=(Math.sin(2*Math.PI*48*t)+.45*Math.sin(2*Math.PI*73*t))*.12;
-            double wind=low*1.8+crack*.028;
+            double rumble=(Math.sin(2*Math.PI*48*t)+.45*Math.sin(2*Math.PI*73*t)+.32*Math.sin(2*Math.PI*146*t))*.12;
+            double wind=low*.75+crack*.0025;
             double pulse=.028*Math.sin(2*Math.PI*97*t)*Math.sin(2*Math.PI*t/8);
             double edge=Math.min(1,Math.min(i,data.length-1-i)/(RATE*.12));
             data[i]=(short)(Math.max(-1,Math.min(1,(rumble+wind+pulse)*envelope*edge))*32767);

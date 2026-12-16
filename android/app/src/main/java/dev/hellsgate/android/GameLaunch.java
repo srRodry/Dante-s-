@@ -25,6 +25,7 @@ final class GameLaunch {
         Class<?> target = App.needsFreshRuntime(context) ? FreshGameActivity.class : HellsGateActivity.class;
         return new Intent(context, target)
                 .putExtra("arguments", arguments(context, profile, reference))
+                .putExtra("audio_backend", audioBackend(prefs,reference))
                 .putExtra("reference", reference)
                 .putExtra("seed_cache", !reference && !PerformanceProfile.NATIVE_SIZE.equals(profile.size)
                         && prefs.getBoolean("seed_cache", true) && PerformanceProfile.cleanOptions(prefs)
@@ -36,6 +37,16 @@ final class GameLaunch {
                 .putExtra("prefer60", !reference && profile.prefer60(prefs));
     }
 
+    static String audioBackend(SharedPreferences prefs,boolean reference){
+        if(reference)return "auto";
+        String value=prefs.getString("game_audio_backend","auto");
+        return "AAudio".equals(value)||"openslES".equals(value)?value:"auto";
+    }
+    static String audioQueue(SharedPreferences prefs,boolean reference){
+        if(reference)return "32";
+        String value=prefs.getString("game_audio_queue","32");
+        return "48".equals(value)||"64".equals(value)?value:"32";
+    }
     static String[] arguments(Context context) {
         return arguments(context, PerformanceProfile.read(GamePaths.prefs(context)), false);
     }
@@ -65,7 +76,7 @@ final class GameLaunch {
                 "--vfetch_oob_trace=false",
                 "--vulkan_sparse_shared_memory=false",
                 "--protection_shadow=" + (!reference && prefs.getBoolean("protection_shadow", false)),
-                "--audio_maxqframes=32",
+                "--audio_maxqframes=" + audioQueue(prefs,reference),
                 "--video_mode_refresh_rate=" + profile.fps(),
                 "--vulkan_dynamic_rendering=" + !classic,
                 "--show_fps_overlay=" + (!reference && prefs.getBoolean("show_fps", false)),
@@ -83,6 +94,7 @@ final class GameLaunch {
         if (!profile.workers.equals("-1")) args.add("--vulkan_pipeline_creation_threads=" + profile.workers);
         if (!reference && profile.lock30 && prefs.getBoolean("vblank60", false)) args.add("--target_fps=60");
         if (!reference && prefs.getBoolean("batch", false)) args.add("--vulkan_submit_on_primary_buffer_end=false");
+        if (!reference && prefs.getBoolean("game_audio_mute",false)) args.add("--audio_mute=true");
         return args.toArray(new String[0]);
     }
 }
