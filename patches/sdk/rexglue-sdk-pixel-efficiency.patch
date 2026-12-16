@@ -1,0 +1,115 @@
+diff --git a/src/system/xmemory.cpp b/src/system/xmemory.cpp
+--- a/src/system/xmemory.cpp
++++ b/src/system/xmemory.cpp
+@@ -1798,7 +1798,7 @@
+ 
+ bool BaseHeap::QueryRegionInfo(uint32_t base_address, HeapAllocationInfo* out_info) {
+   uint32_t start_page_number = (base_address - heap_base_) >> page_size_shift_;
+-  if (start_page_number > page_table_.size()) {
++  if (start_page_number >= page_table_.size()) {
+     REXSYS_ERROR("BaseHeap::QueryRegionInfo base page out of range");
+     return false;
+   }
+@@ -1851,7 +1851,7 @@
+ 
+ bool BaseHeap::QuerySize(uint32_t address, uint32_t* out_size) {
+   uint32_t page_number = (address - heap_base_) >> page_size_shift_;
+-  if (page_number > page_table_.size()) {
++  if (page_number >= page_table_.size()) {
+     REXSYS_ERROR("BaseHeap::QuerySize base page out of range");
+     *out_size = 0;
+     return false;
+@@ -1864,7 +1864,7 @@
+ 
+ bool BaseHeap::QueryBaseAndSize(uint32_t* in_out_address, uint32_t* out_size) {
+   uint32_t page_number = (*in_out_address - heap_base_) >> page_size_shift_;
+-  if (page_number > page_table_.size()) {
++  if (page_number >= page_table_.size()) {
+     REXSYS_ERROR("BaseHeap::QuerySize base page out of range");
+     *out_size = 0;
+     return false;
+@@ -1878,7 +1878,7 @@
+ 
+ bool BaseHeap::QueryProtect(uint32_t address, uint32_t* out_protect) {
+   uint32_t page_number = (address - heap_base_) >> page_size_shift_;
+-  if (page_number > page_table_.size()) {
++  if (page_number >= page_table_.size()) {
+     REXSYS_ERROR("BaseHeap::QueryProtect base page out of range");
+     *out_protect = 0;
+     return false;
+@@ -2347,9 +2347,19 @@
+     uint8_t* protect_base = membase_ + heap_base_;
+     uint32_t unprotect_system_page_first = UINT32_MAX;
+     for (uint32_t i = system_page_first; i <= system_page_last; ++i) {
+-      // Check if need to allow writing to this page.
+-      bool unprotect_page =
+-          (system_page_flags_[i >> 6].notify_on_invalidation & (uint64_t(1) << (i & 63))) != 0;
++      // A callback may extend a one-page request to 4 MiB. Skip unwatched
++      // spans, but always let the original code flush a pending writable run.
++      const uint64_t watched = system_page_flags_[i >> 6].notify_on_invalidation;
++      if (unprotect_system_page_first == UINT32_MAX) {
++        const uint64_t remaining = watched >> (i & 63);
++        if (!remaining) {
++          i = std::min(i | 63u, system_page_last);
++          continue;
++        }
++        i += static_cast<uint32_t>(__builtin_ctzll(remaining));
++        if (i > system_page_last) break;
++      }
++      bool unprotect_page = (watched & (uint64_t(1) << (i & 63))) != 0;
+       if (unprotect_page) {
+         uint32_t guest_page_number =
+             rex::sat_sub(i * system_page_size_, host_address_offset()) >> page_size_shift_;
+diff --git a/include/rex/audio/downmix.h b/include/rex/audio/downmix.h
+--- a/include/rex/audio/downmix.h
++++ b/include/rex/audio/downmix.h
+@@ -61,5 +61,6 @@
+ /// 1.0 is unity. Above unity can clip, and the output stage clamps.
+ void SetOutputGain(float linear);
+ float GetOutputGain();
++float SnapshotOutputMix(StereoFold* fold, SurroundMix* mix);
+ 
+ }  // namespace rex::audio
+diff --git a/src/audio/downmix.cpp b/src/audio/downmix.cpp
+--- a/src/audio/downmix.cpp
++++ b/src/audio/downmix.cpp
+@@ -50,6 +50,13 @@
+   g_gain = linear;
+ }
+ 
++float SnapshotOutputMix(StereoFold* fold, SurroundMix* mix) {
++  std::lock_guard<std::mutex> lock(g_mutex);
++  if (fold) *fold = g_fold;
++  if (mix) *mix = g_mix;
++  return g_gain;
++}
++
+ float GetOutputGain() {
+   std::lock_guard<std::mutex> lock(g_mutex);
+   return g_gain;
+diff --git a/src/audio/sdl/sdl_audio_driver.cpp b/src/audio/sdl/sdl_audio_driver.cpp
+--- a/src/audio/sdl/sdl_audio_driver.cpp
++++ b/src/audio/sdl/sdl_audio_driver.cpp
+@@ -102,6 +102,9 @@
+               device_name ? device_name : "?", obtained_spec.channels, obtained_spec.freq,
+               static_cast<uint32_t>(obtained_spec.format), static_cast<int>(sdl_device_channels_));
+ 
++  // Reserve the Android launcher's 32 frames before playback. Retain the
++  // fallback allocation for larger queues and the original shutdown path.
++  while (frames_unused_.size() < 32) frames_unused_.push(new float[frame_samples_]);
+   if (!SDL_ResumeAudioDevice(sdl_device)) {
+     REXAPU_ERROR("SDL_ResumeAudioDevice() failed: {}", SDL_GetError());
+     return false;
+@@ -170,9 +173,9 @@
+   }
+   // Snapshot once. A change mid-callback would split the frame across two mixes.
+   const bool stereo = driver->sdl_device_channels_ == 2;
+-  const StereoFold fold = stereo ? GetStereoFold() : StereoFold{};
+-  const SurroundMix mix = stereo ? SurroundMix{} : GetSurroundMix();
+-  const float gain = GetOutputGain();
++  StereoFold fold{};
++  SurroundMix mix{};
++  const float gain = SnapshotOutputMix(stereo ? &fold : nullptr, stereo ? nullptr : &mix);
+   const bool muted = REXCVAR_GET(audio_mute);
+   while (additional_amount > 0) {
+     std::unique_lock<std::mutex> guard(driver->frames_mutex_);

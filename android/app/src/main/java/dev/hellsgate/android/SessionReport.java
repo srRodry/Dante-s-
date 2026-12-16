@@ -4,12 +4,12 @@ import android.content.Context;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.RandomAccessFile;
+import java.io.BufferedReader;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Summarizes the last sample only. Never infer the active driver from the UI selection. */
+/** Weight complete windows by duration. Never infer the active driver from the UI selection. */
 final class SessionReport {
     private static final Pattern WINDOW = Pattern.compile(
             "PIXEL guest fps=([0-9.]+) frames=([0-9]+) time_us=([0-9]+) p95_ms=([0-9]+)"
@@ -30,19 +30,16 @@ final class SessionReport {
     }
 
     static String read(Context c) {
-        try (RandomAccessFile log = new RandomAccessFile(file(c), "r")) {
-            long length = log.length();
-            if (length <= 393216) {
-                byte[] complete = new byte[(int) length];
-                log.readFully(complete);
-                return parse(new String(complete, StandardCharsets.UTF_8));
+        try (BufferedReader log = java.nio.file.Files.newBufferedReader(file(c).toPath(), StandardCharsets.UTF_8)) {
+            StringBuilder relevant = new StringBuilder();
+            String line;
+            while ((line = log.readLine()) != null) {
+                if (line.contains("PIXEL guest") || line.contains("Vulkan driver:") ||
+                        line.contains("using the system driver") || line.contains("Graphics device lost")) {
+                    relevant.append(line).append('\n');
+                }
             }
-            byte[] head = new byte[131072], tail = new byte[262144];
-            log.readFully(head);
-            log.seek(length - tail.length);
-            log.readFully(tail);
-            return parse(new String(head, StandardCharsets.UTF_8) + "\n"
-                    + new String(tail, StandardCharsets.UTF_8));
+            return parse(relevant.toString());
         } catch (IOException e) {
             return "Sem registro de partida. As medições aparecem depois da primeira execução.";
         }
@@ -51,10 +48,29 @@ final class SessionReport {
     static String parse(String text) {
         Matcher m = WINDOW.matcher(text);
         String summary = "Ainda não há uma janela completa de medição.";
+        long frames = 0, micros = 0, slow = 0, firstFrames = 0, firstMicros = 0;
+        int windows = 0;
         while (m.find()) {
+            long count, duration, over;
+            try {
+                count = Long.parseLong(m.group(2));
+                duration = Long.parseLong(m.group(3));
+                over = Long.parseLong(m.group(7));
+            } catch (NumberFormatException bad) { continue; }
+            if (duration <= 0 || count <= 0 || over > count) continue;
+            if (windows++ == 0) { firstFrames = count; firstMicros = duration; }
+            frames += count;
+            micros += duration;
+            slow += over;
             summary = m.group(1) + " FPS   ·   P95 " + m.group(4) + " ms   ·   P99 " + m.group(5)
                     + " ms   ·   " + m.group(8) + "\n" + m.group(2) + " quadros   ·   "
                     + m.group(7) + " acima de 50 ms   ·   Pico de " + m.group(6) + " ms";
+        }
+        if (windows > 1) {
+            summary = String.format(java.util.Locale.forLanguageTag("pt-BR"),
+                    "Média %.2f FPS em %.1f s · %d de %d quadros acima de 50 ms%nSem a primeira amostra: %.2f FPS%nÚltima amostra · %s",
+                    frames * 1e6 / micros, micros / 1e6, slow, frames,
+                    (frames - firstFrames) * 1e6 / (micros - firstMicros), summary);
         }
         Matcher loaded = LOADED.matcher(text);
         if (text.contains("using the system driver")) summary += "\nO driver personalizado falhou. O sistema assumiu.";

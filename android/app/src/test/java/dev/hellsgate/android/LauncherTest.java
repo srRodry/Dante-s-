@@ -360,4 +360,38 @@ public class LauncherTest {
         assertTrue(args.contains("--pixel_stereo=false"));
         assertTrue(args.contains("--vulkan_submit_on_primary_buffer_end=true"));
     }
+
+    @Test public void comparisonOnlyChangesResolution() {
+        java.util.List<String> baseline = null;
+        for (PerformanceProfile profile : PerformanceProfile.COMPARISON) {
+            profile.apply(settings);
+            assertSame(profile, PerformanceProfile.read(settings));
+            java.util.List<String> args = new java.util.ArrayList<>(Arrays.asList(GameLaunch.arguments(context)));
+            assertTrue(args.remove("--render_resolution=" + profile.size));
+            assertTrue(args.contains("--video_mode_refresh_rate=30"));
+            assertTrue(args.contains("--vulkan_pipeline_creation_threads=2"));
+            if (baseline == null) baseline = args;
+            else assertEquals(baseline, args);
+        }
+    }
+
+    @Test public void weightsByTimeAndKeepsLastSample() {
+        String first = SAMPLE.replace("frames=149", "frames=100").replace("time_us=5000123","time_us=10000000");
+        String summary = SessionReport.parse(first + "\n" + SAMPLE);
+        assertTrue(summary, summary.contains("16,60 FPS"));
+        assertTrue(summary.contains("29,80 FPS"));
+        assertTrue(summary.contains("4 de 249"));
+    }
+
+    @Test public void previousSessionWhenAvailable() throws Exception {
+        String source = System.getenv("PIXEL_TEST5_LOG");
+        org.junit.Assume.assumeTrue(source != null);
+        File log = SessionReport.file(context);
+        log.getParentFile().mkdirs();
+        Files.copy(new File(source).toPath(), log.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        String summary = SessionReport.read(context);
+        assertTrue(summary, summary.contains("29,53 FPS"));
+        assertTrue(summary.contains("29,85 FPS"));
+        assertTrue(summary.contains("33 de 8726"));
+    }
 }

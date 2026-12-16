@@ -1,6 +1,6 @@
 # Hell’s Gate para Android · Pixel Code
 
-Versão de teste 0.8.8-pixel.5, código 17. Android 10 ou superior, ARM64, Vulkan 1.1.
+Versão de teste 0.8.8-pixel.6, código 18. Android 10 ou superior, ARM64, Vulkan 1.1.
 O pacote `dev.pixelcode.hellsgate` pode coexistir com o original. Cada instalação tem seus
 próprios arquivos, saves, configurações e caches. O aplicativo não contém a mídia do jogo.
 
@@ -36,6 +36,22 @@ profundidade. Use apenas pacotes de driver confiáveis. É possível alternar en
 importado e o do sistema sem apagar a biblioteca. O jogo roda no processo privado `:game`.
 Ao encerrar a atividade, o processo de jogo termina para reinicializar SDL e o carregador
 Vulkan na próxima partida. O launcher permanece em um processo separado.
+
+## Teste 6
+
+Em **Desempenho → Comparar resolução**, os três botões mantêm 30 FPS como meta,
+filtro bilinear e duas threads Vulkan, com os experimentos desligados. O perfil Estável continua
+em 960 × 540. Equilíbrio usa 1120 × 630 e HD direto usa 1280 × 720. Qualidade mantém
+SGSR e três threads. Use o mesmo trecho, temperatura inicial e driver para comparar.
+Selecione **Usar diagnóstico leve** em todas as rodadas. Exporte o ZIP antes de cada nova partida.
+
+O resumo divide a soma dos quadros pela soma das durações das janelas completas. A segunda
+média descarta somente a primeira janela. Os percentis são da última janela. A leitura percorre
+o registro inteiro. O teste opcional PIXEL_TEST5_LOG usa o log de referência do Teste 5.
+
+O runtime pula trechos sem monitoramento de escrita, sem mudar as permissões das páginas.
+O SDL reserva 32 buffers de 6 KiB antes de iniciar e obtém ganho e parâmetros de mistura sob
+o mesmo bloqueio. A reserva é de 192 KiB por driver. Isso não altera o código interno do jogo.
 
 ## Teste 5
 
@@ -98,7 +114,7 @@ sdk=thirdparty/rexglue-sdk
 git clone --branch v0.10.0 --depth 1 https://github.com/rexglue/rexglue-sdk.git "$sdk"
 git -C "$sdk" submodule update --init --depth 1 --jobs 4 -- \
   thirdparty/{cli11,libmspack,FFmpeg,tomlplusplus,simde,xxHash,spdlog,fmt,utfcpp,imgui,sdl3,vulkan-headers,vulkan-memory-allocator,spirv-headers,spirv-tools,glslang,o1heap,inja}
-for patch in rexglue-sdk-v0.10.0 rexglue-sdk-android rexglue-sdk-pixel-android rexglue-sdk-pixel-pacing; do
+for patch in rexglue-sdk-v0.10.0 rexglue-sdk-android rexglue-sdk-pixel-android rexglue-sdk-pixel-pacing rexglue-sdk-pixel-efficiency; do
   git -C "$sdk" apply "$PWD/patches/sdk/$patch.patch"
 done
 ```
@@ -126,6 +142,7 @@ g++ -O2 -std=c++20 -Ithirdparty/rexglue-sdk/include android/tests/pixel_gpu_test
 out/pixel-gpu-test
 # Python dependencies for the NEON check are unicorn and pyelftools.
 python3 android/tests/check_arm.py
+python3 android/tests/check_efficiency.py
 g++ -O3 -march=native -std=c++20 -Ithirdparty/rexglue-sdk/include android/tests/pixel_bench.cpp -o out/pixel-bench
 out/pixel-bench
 (cd android && gradle testDebugUnitTest)

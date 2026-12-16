@@ -4,13 +4,18 @@ import android.content.SharedPreferences;
 
 /** Values passed through to ReXGlue. Profiles are snapshots, not a second source of truth. */
 final class PerformanceProfile {
-    static final String[] SIZES = {"640x360", "800x450", "960x540", "1280x720"};
+    static final String[] SIZES = {"640x360", "800x450", "960x540", "1280x720", "1120x630"};
     static final String[] WORKERS = {"-1", "1", "2", "3", "4"};
     static final PerformanceProfile[] PRESETS = {
         new PerformanceProfile("Estável", SIZES[2], true, "2", "Bilinear"),
         new PerformanceProfile("Desempenho", SIZES[1], false, "3", "Bilinear"),
         new PerformanceProfile("Qualidade", SIZES[3], true, "3", "SGSR"),
         new PerformanceProfile("Original", SIZES[3], false, "-1", "Bilinear")
+    };
+    static final PerformanceProfile[] COMPARISON = {
+        PRESETS[0],
+        new PerformanceProfile("Equilíbrio", SIZES[4], true, "2", "Bilinear"),
+        new PerformanceProfile("HD direto", SIZES[3], true, "2", "Bilinear")
     };
     final String title, size, workers, filter;
     final boolean lock30;
@@ -53,6 +58,10 @@ final class PerformanceProfile {
         String filter = valid(p.getString("upscaler", ""), GamePaths.UPSCALER_OPTIONS, "Bilinear");
         if (!p.getBoolean("batch", false) && !p.getBoolean("stereo", false)
                 && !(lock30 && p.getBoolean("vblank60", false)) && !p.getBoolean("classic_render_passes", false) && !p.getBoolean("protection_shadow", false)) {
+            for (PerformanceProfile preset : COMPARISON) {
+                if (size.equals(preset.size) && lock30 == preset.lock30
+                        && workers.equals(preset.workers) && filter.equals(preset.filter)) return preset;
+            }
             for (PerformanceProfile preset : PRESETS) {
                 if (size.equals(preset.size) && lock30 == preset.lock30
                         && workers.equals(preset.workers) && filter.equals(preset.filter)) return preset;

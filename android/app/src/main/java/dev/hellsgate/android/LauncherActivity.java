@@ -264,9 +264,21 @@ public class LauncherActivity extends Activity {
         }
         body.addView(presets);
         hint(body, "FPS indica a meta. A opção de 30 FPS reduz a carga e pode deixar os menus mais lentos.");
+        section(body, "Comparar resolução · 30 FPS");
+        LinearLayout sizes = row();
+        for (PerformanceProfile candidate : PerformanceProfile.COMPARISON) {
+            if (sizes.getChildCount() > 0) sizes.addView(new View(this), dp(8), 1);
+            String label = candidate.size.substring(candidate.size.indexOf('x') + 1) + "p";
+            sizes.addView(action(label, candidate == profile, v -> {
+                candidate.apply(prefs);
+                show(1);
+            }), flex());
+        }
+        body.addView(sizes, FULL, dp(49));
+        hint(body, "Bilinear e 2 threads nos três modos. Mantém o driver e desativa os ajustes experimentais.");
         section(body, "Imagem e processamento");
         choice(body, "Resolução interna", "render_size", PerformanceProfile.SIZES,
-                new String[]{"640 × 360","800 × 450","960 × 540","1280 × 720"}, profile.size);
+                new String[]{"640 × 360","800 × 450","960 × 540","1280 × 720","1120 × 630"}, profile.size);
         setting(body, "Meta de quadros", profile.fps() + " FPS", v -> options("Meta de quadros",
                 new String[]{"30 FPS","60 FPS"}, profile.lock30 ? 0 : 1,
                 i -> prefs.edit().putBoolean("lock_30fps", i == 0).apply()));
@@ -330,7 +342,7 @@ public class LauncherActivity extends Activity {
     }
 
     private void diagnostics(LinearLayout body) {
-        section(body, "Última amostra do jogo");
+        section(body, "Desempenho da partida");
         TextView report = text("Lendo o registro…", 14, INK, false);
         report.setLineSpacing(dp(4), 1);
         report.setBackground(shape(CARD, LINE, 12));
