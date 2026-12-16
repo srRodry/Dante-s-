@@ -81,6 +81,10 @@ public class HellsGateActivity extends SDLActivity {
     protected String[] getArguments() {
         String[] args = getIntent().getStringArrayExtra("arguments");
         if (args == null) args = GameLaunch.arguments(this);
+        String size = getIntent().getStringExtra("size");
+        if (size == null) size = PerformanceProfile.read(GamePaths.prefs(this)).size;
+        DiagLog.line("PIXEL native=upstream-0.8.8-beta requested_size=" + size
+                + " native_size=" + PerformanceProfile.NATIVE_SIZE.equals(size));
         DiagLog.line("PIXEL launch: " + getIntent().getStringExtra("profile")
                 + " requestedDriver=" + getIntent().getStringExtra("driver"));
         for (String option : args) {

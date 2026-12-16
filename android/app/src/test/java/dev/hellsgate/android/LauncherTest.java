@@ -70,22 +70,34 @@ public class LauncherTest {
         assertFalse(GameLaunch.intent(context).getBooleanExtra("prefer60", true));
     }
 
+    private static void assertResolution(List<String> args, String size) {
+        long overrides = args.stream().filter(a -> a.startsWith("--render_resolution=")).count();
+        if (size.equals("1280x720")) {
+            assertEquals(0, overrides);
+        } else {
+            assertEquals(1, overrides);
+            assertTrue(args.contains("--render_resolution=" + size));
+        }
+        assertTrue(args.stream().anyMatch(a -> a.startsWith("--cache_root=") && a.contains("/upstream-088/" + size + "/")));
+    }
+
     @Test public void presetsAndManualSettingsReachNativeFlags() {
         for (PerformanceProfile p : PerformanceProfile.PRESETS) {
             settings.edit().putBoolean("protection_shadow", true).apply();
             p.apply(settings);
             assertSame(p, PerformanceProfile.read(settings));
             List<String> args = Arrays.asList(GameLaunch.arguments(context));
-            assertTrue(args.contains("--render_resolution=" + p.size));
+            assertResolution(args, p.size);
             assertTrue(args.contains("--video_mode_refresh_rate=" + p.fps()));
-            assertTrue(args.contains("--vulkan_pipeline_creation_threads=" + (p.size.equals("960x540") ? p.workers : "0")));
+            if (p.size.equals("960x540")) assertTrue(args.contains("--vulkan_pipeline_creation_threads=2"));
+            else assertFalse(args.stream().anyMatch(a -> a.startsWith("--vulkan_pipeline_creation_threads=")));
             HashSet<String> names = new HashSet<>();
             for (String arg : args) assertTrue(names.add(arg.split("=", 2)[0]));
         }
         settings.edit().putString("render_size", "640x360").putString("upscaler", "SGSR 2").apply();
         assertEquals("Personalizado", PerformanceProfile.read(settings).title);
         assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--present_effect=sgsr2"));
-        settings.edit().putString("render_size", "1920x1080").putString("workers", "32").apply();
+        settings.edit().putString("render_size", "1920x1080").putString("workers_960x540", "32").apply();
         assertEquals("960x540", PerformanceProfile.read(settings).size);
         assertEquals("2", PerformanceProfile.read(settings).workers);
     }
@@ -162,11 +174,15 @@ public class LauncherTest {
         assertEquals(driver, GpuDriver.library(context));
         PerformanceProfile.COMPARISON[2].apply(settings);
         settings.edit().putString("pipeline_1280x720","sysmem").apply();
-        assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--vulkan_custom_driver_tu_debug=sysmem"));
-        assertEquals("example", settings.getString("tu_debug", ""));
-        GpuDriver.useSystem(context, true);
-        assertEquals("sync", GameLaunch.mode(context, PerformanceProfile.read(settings)));
-        GpuDriver.useSystem(context, false);
+        assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--vulkan_custom_driver_tu_debug=example"));
+        PerformanceProfile.PRESETS[3].apply(settings);
+        for (String size : PerformanceProfile.SIZES) {
+            settings.edit().putString("render_size", size).apply();
+            List<String> args = Arrays.asList(GameLaunch.arguments(context));
+            assertTrue(args.contains("--vulkan_custom_driver=" + driver.getAbsolutePath()));
+            assertFalse(args.stream().anyMatch(a -> a.startsWith("--vulkan_custom_driver_tu_debug")));
+            assertResolution(args, size);
+        }
         header[18] = 62;
         Files.write(archive.toPath(), header);
         assertThrows(IOException.class, () -> GpuDriver.importFrom(context, Uri.fromFile(archive)));
@@ -350,39 +366,37 @@ public class LauncherTest {
         assertArrayEquals(Files.readAllBytes(new File(source).toPath()), Files.readAllBytes(new File(game,"default.xex").toPath()));
     }
 
-    @Test public void pacingAndAudioAreIndependentOfSimulationAndResetWithPreset() {
+    @Test public void experimentalSettingsAreOptInAndObsoletePixelOptionsAreNeverForwarded() {
         PerformanceProfile.PRESETS[2].apply(settings);
         settings.edit().putBoolean("vblank60", true).putBoolean("batch", true).putBoolean("stereo", true).apply();
         List<String> args = Arrays.asList(GameLaunch.arguments(context));
         assertTrue(args.contains("--target_fps=60"));
         assertTrue(args.contains("--video_mode_refresh_rate=30"));
-        assertTrue(args.contains("--render_resolution=1280x720"));
-        assertTrue(args.contains("--pixel_stereo=true"));
+        assertResolution(args, "1280x720");
+        assertFalse(args.stream().anyMatch(a -> a.startsWith("--pixel_")));
         assertTrue(args.contains("--vulkan_submit_on_primary_buffer_end=false"));
         settings.edit().putBoolean("lock_30fps", false).apply();
-        assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--target_fps=0"));
+        assertFalse(Arrays.toString(GameLaunch.arguments(context)).contains("--target_fps="));
         PerformanceProfile.PRESETS[2].apply(settings);
         args = Arrays.asList(GameLaunch.arguments(context));
-        assertTrue(args.contains("--target_fps=0"));
-        assertTrue(args.contains("--pixel_stereo=false"));
-        assertTrue(args.contains("--vulkan_submit_on_primary_buffer_end=true"));
+        assertFalse(args.stream().anyMatch(a -> a.startsWith("--target_fps=")
+                || a.startsWith("--pixel_") || a.startsWith("--vulkan_submit_on_primary_buffer_end=")));
     }
 
-    @Test public void comparisonPreservesResolutionAndIsolatesHdQueues() {
+    @Test public void comparisonChangesOnlyTheSizeAndCache() {
         java.util.List<String> baseline = null;
         for (PerformanceProfile profile : PerformanceProfile.COMPARISON) {
             profile.apply(settings);
             assertSame(profile, PerformanceProfile.read(settings));
+            assertFalse(GameLaunch.intent(context).getBooleanExtra("prefer60", true));
             java.util.List<String> args = new java.util.ArrayList<>(Arrays.asList(GameLaunch.arguments(context)));
-            assertTrue(args.remove("--render_resolution=" + profile.size));
+            assertResolution(args, profile.size);
             assertTrue(args.contains("--video_mode_refresh_rate=30"));
-            boolean hd = profile != PerformanceProfile.PRESETS[0];
-            assertTrue(args.remove("--async_shader_compilation=" + !hd));
-            assertTrue(args.remove("--vulkan_pipeline_creation_threads=" + (hd ? "0" : "2")));
-            assertTrue(args.remove("--pixel_serial_frames=" + hd));
-            assertTrue(args.remove("--vulkan_dynamic_rendering=" + !profile.size.equals("1280x720")));
-            assertTrue(args.removeIf(arg -> arg.startsWith("--cache_root=") &&
-                    (hd ? arg.contains("/pixel9/sync/" + profile.size + "/") : !arg.contains("/hd7/"))));
+            assertTrue(args.contains("--vulkan_dynamic_rendering=true"));
+            assertTrue(args.contains("--present_effect=bilinear"));
+            assertFalse(args.stream().anyMatch(a -> a.startsWith("--pixel_") || a.contains("shader_compilation")
+                    || a.contains("pipeline_creation_threads")));
+            args.removeIf(a -> a.startsWith("--cache_root=") || a.startsWith("--render_resolution="));
             if (baseline == null) baseline = args;
             else assertEquals(baseline, args);
         }
@@ -421,9 +435,9 @@ public class LauncherTest {
         assertEquals(3, paths.size());
         settings.edit().putBoolean("classic_render_passes", true).apply();
         List<String> args = Arrays.asList(GameLaunch.arguments(context));
-        assertTrue(args.contains("--render_resolution=1280x720"));
+        assertResolution(args, "1280x720");
         assertTrue(args.contains("--vulkan_dynamic_rendering=false"));
-        assertTrue(args.contains("--pixel_serial_frames=true"));
+        assertFalse(args.stream().anyMatch(a -> a.startsWith("--pixel_")));
         assertTrue(args.stream().anyMatch(a -> a.endsWith("-classic")));
     }
 
@@ -436,34 +450,105 @@ public class LauncherTest {
         assertFalse(SessionReport.lost("PIXEL Vulkan submit failed result=-42 frame=13"));
     }
 
-    @Test public void hdUsesClassicByDefaultAndCanSwitchWithoutChangingSize() {
-        for (PerformanceProfile p : new PerformanceProfile[] {PerformanceProfile.PRESETS[2],
-                PerformanceProfile.PRESETS[3], PerformanceProfile.COMPARISON[2]}) {
-            p.apply(settings);
-            List<String> args = Arrays.asList(GameLaunch.arguments(context));
-            assertTrue(args.contains("--vulkan_dynamic_rendering=false"));
-            assertTrue(args.contains("--render_resolution=1280x720"));
-            assertTrue(args.stream().anyMatch(a -> a.endsWith("-classic")));
-            settings.edit().putBoolean("dynamic_720", true).apply();
-            args = Arrays.asList(GameLaunch.arguments(context));
-            assertTrue(args.contains("--vulkan_dynamic_rendering=true"));
-            assertTrue(args.contains("--render_resolution=1280x720"));
-            assertTrue(args.stream().anyMatch(a -> a.endsWith("-dynamic")));
-        }
-        assertTrue(SessionReport.parse("PIXEL Vulkan render_path=classic first_target=1280x2048")
-                .contains("passes clássicos"));
+    @Test public void stockQueueErrorIsNotAutomaticallyClassifiedAsDeviceLoss() {
+        String failure = "Failed to submit a Vulkan command buffer";
+        assertTrue(SessionReport.parse(failure).startsWith("Falha na fila"));
+        assertFalse(SessionReport.lost(failure));
+        assertTrue(SessionReport.parse(failure + "\nVK_ERROR_DEVICE_LOST").startsWith("Perda do dispositivo"));
     }
 
-    @Test public void resolutionModesAreIndependentAndKeepOriginalSize() {
-        for (String size : PerformanceProfile.SIZES) {
-            settings.edit().putString("render_size", size).apply();
-            List<String> args = Arrays.asList(GameLaunch.arguments(context));
-            assertTrue(args.contains("--render_resolution=" + size));
-            assertTrue(args.contains("--async_shader_compilation=" + size.equals("960x540")));
-            settings.edit().putString("pipeline_" + size, "async").apply();
-            assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--async_shader_compilation=true"));
+    @Test public void originalPresetRestoresTheFullUpstreamFlagSetFromDirtySettings() {
+        settings.edit().putBoolean("batch", true).putBoolean("gpu_timing", true)
+                .putBoolean("show_fps", true).putString("aspect", "21:9")
+                .putString("pipeline_1280x720", "sync").putBoolean("stereo", true)
+                .putString("sgsr_sharpness", "Sharp").putBoolean("classic_render_passes", true)
+                .putString("workers_1280x720", "1").putBoolean("vblank60", true).apply();
+        PerformanceProfile.PRESETS[3].apply(settings);
+        Intent launch = GameLaunch.intent(context);
+        assertEquals("1280x720", launch.getStringExtra("size"));
+        assertFalse(launch.getBooleanExtra("prefer60", true));
+        List<String> args = Arrays.asList(launch.getStringArrayExtra("arguments"));
+        assertResolution(args, "1280x720");
+        assertEquals("Auto", settings.getString("aspect", ""));
+        assertEquals(Arrays.asList("--gpu_plugin=xenos", "--vfetch_oob_trace=false",
+                "--vulkan_sparse_shared_memory=false", "--protection_shadow=false", "--audio_maxqframes=32",
+                "--video_mode_refresh_rate=60", "--vulkan_dynamic_rendering=true", "--show_fps_overlay=false",
+                "--gpu_timing=false", "--ultrawide_target_aspect=" + String.format(java.util.Locale.ROOT, "%.4f", GamePaths.targetAspect(context)),
+                "--present_effect=bilinear", "--present_sgsr_edge_sharpness=2.0"), args.subList(4, args.size()));
+    }
+
+    @Test public void manualResolutionSwitchDoesNotCarryOverWorkersOrForce540() {
+        PerformanceProfile.PRESETS[0].apply(settings);
+        for (String size : new String[]{"1120x630", "1280x720", "640x360", "800x450", "960x540"}) {
+            settings.edit().putString("render_size", size).putString("pipeline_" + size, "sync").apply();
+            PerformanceProfile.initialize(settings);
+            Intent launch = GameLaunch.intent(context);
+            assertEquals(size, launch.getStringExtra("size"));
+            List<String> args = Arrays.asList(launch.getStringArrayExtra("arguments"));
+            assertResolution(args, size);
+            assertEquals(size.equals("960x540"), args.contains("--vulkan_pipeline_creation_threads=2"));
+            assertFalse(args.stream().anyMatch(a -> a.contains("async_shader_compilation") || a.contains("threads=0")));
         }
-        assertTrue(SessionReport.parse("PIXEL Vulkan pipeline workers=0 logical_processors=8 async=false")
-                .contains("Compilação síncrona"));
+    }
+
+    @Test public void upgradeTestNineKeepsHdAndDiscardsOldPipelinePolicyOnce() {
+        settings.edit().putString("render_size", "1280x720").putString("workers","3")
+                .putString("pipeline_1280x720", "sysmem").putBoolean("dynamic_720", false)
+                .putBoolean("classic_render_passes", true).putBoolean("batch", true)
+                .putBoolean("lock_30fps", true).putString("upscaler", "SGSR").apply();
+        PerformanceProfile.initialize(settings);
+        assertSame(PerformanceProfile.PRESETS[2], PerformanceProfile.read(settings));
+        List<String> args = Arrays.asList(GameLaunch.arguments(context));
+        assertResolution(args, "1280x720");
+        assertTrue(args.contains("--vulkan_dynamic_rendering=true"));
+        assertFalse(args.stream().anyMatch(a -> a.contains("threads=") || a.contains("sysmem") || a.startsWith("--pixel_")));
+        settings.edit().putBoolean("classic_render_passes", true).apply();
+        PerformanceProfile.initialize(settings);
+        assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--vulkan_dynamic_rendering=false"));
+    }
+
+    @Test public void upgradeTestNinePreservesThe540pPreferenceAndIsolatesTheDisplayHint() {
+        settings.edit().putString("render_size", "960x540").putString("workers", "2")
+                .putBoolean("lock_30fps", true).putBoolean("prefer60", true).apply();
+        PerformanceProfile.initialize(settings);
+        assertSame(PerformanceProfile.PRESETS[0], PerformanceProfile.read(settings));
+        assertTrue(GameLaunch.intent(context).getBooleanExtra("prefer60", false));
+        settings.edit().putString("render_size", "1120x630").apply();
+        assertFalse(GameLaunch.intent(context).getBooleanExtra("prefer60", true));
+        assertResolution(Arrays.asList(GameLaunch.arguments(context)), "1120x630");
+    }
+
+    @Test public void launchButtonsKeepRequestedResolutionAfterRestart() {
+        LauncherActivity a = Robolectric.buildActivity(LauncherActivity.class).setup().get();
+        View root = a.findViewById(android.R.id.content);
+        find(root, "Desempenho").performClick();
+        for (String size : new String[]{"1120x630", "1280x720", "960x540", "1280x720"}) {
+            assertTrue(find(root, size.split("x")[1] + "p").performClick());
+            PerformanceProfile.initialize(settings);
+            assertEquals(size, PerformanceProfile.read(settings).size);
+            assertResolution(Arrays.asList(GameLaunch.arguments(context)), size);
+        }
+    }
+
+    @Test public void officialLogReportsDriverAndResolutionWithoutInventingPercentiles() throws Exception {
+        String log = "Vulkan device 'Turnip Adreno (TM) 725': API 1.4.370, vendor 0x5143\n"
+                + "Vulkan driver: loaded /data/driver/libvulkan_freedreno.so with libadrenotools\n"
+                + "RENDER SIZE: 1280x720 -> 1120x630\n"
+                + "PERF: guest 20.0 fps (100 frames in 5.0 s), worst frame 166 ms, 6 over 50 ms\n"
+                + "PERF: guest 30.0 fps (300 frames in 10.0 s), worst frame 40 ms, 0 over 50 ms\n"
+                + "PERF: guest 3.0 fps (15 frames in ";
+        File sdk = SessionReport.file(context);
+        sdk.getParentFile().mkdirs();
+        Files.write(sdk.toPath(), log.getBytes(StandardCharsets.UTF_8));
+        String summary = SessionReport.read(context);
+        assertTrue(summary, summary.contains("26,7 FPS"));
+        assertTrue(summary.contains("400 quadros"));
+        assertTrue(summary.contains("1120x630"));
+        assertTrue(summary.contains("6 intervalos"));
+        assertTrue(summary.contains("Turnip Adreno"));
+        assertTrue(summary.contains("libvulkan_freedreno.so"));
+        assertFalse(summary.contains("P95"));
+        assertTrue(SessionReport.parse(log + "\n" + SAMPLE).contains("P95 35 ms"));
+        assertFalse(SessionReport.parse(log + "\n" + SAMPLE).contains("400 quadros"));
     }
 }

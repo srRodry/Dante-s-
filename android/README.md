@@ -1,6 +1,6 @@
 # Hell’s Gate para Android · Pixel Code
 
-Versão de teste 0.8.8-pixel.9, código 21. Android 10 ou superior, ARM64, Vulkan 1.1.
+Versão de teste 0.8.8-pixel.10, código 22. Android 10 ou superior, ARM64, Vulkan 1.1.
 O pacote `dev.pixelcode.hellsgate` pode coexistir com o original. Cada instalação tem seus
 próprios arquivos, saves, configurações e caches. O aplicativo não contém a mídia do jogo.
 
@@ -17,27 +17,99 @@ próprios arquivos, saves, configurações e caches. O aplicativo não contém a
 
 ## Perfis
 
-| Perfil | Resolução interna | Meta | Compilação padrão | Ampliação |
+| Perfil | Resolução interna | Meta | Compilação | Ampliação |
 | --- | --- | --- | --- | --- |
 | Estável, inicial | 960 × 540 | 30 FPS | 2 threads | Bilinear |
-| Desempenho | 800 × 450 | 60 FPS | Síncrona | Bilinear |
-| Qualidade | 1280 × 720 | 30 FPS | Síncrona | SGSR |
-| Original | 1280 × 720 | 60 FPS | Síncrona | Bilinear |
+| Desempenho | 800 × 450 | 60 FPS | Automática | Bilinear |
+| Qualidade | 1280 × 720 | 30 FPS | Automática | SGSR |
+| Original | 1280 × 720 | 60 FPS | Automática | Bilinear |
 
-Os nomes representam objetivos. A taxa observada depende da cena, do driver e do aparelho.
-O perfil Original reproduz as configurações de vídeo da base usando o mesmo runtime modificado.
-A escolha de um perfil desativa os ajustes experimentais. A seleção do driver é independente.
-O modo de 30 FPS altera a simulação e pode tornar os menus mais lentos. A preferência de tela
-a 60 Hz é uma sugestão ao Android em painéis que oferecem esse modo na mesma resolução.
+Em **Desempenho → Resolução interna**, escolha 360p, 450p, 540p, 630p ou 720p.
+O limite de 30 FPS altera a simulação e pode tornar os menus mais lentos. O jogo roda
+no processo privado `:game`. O launcher continua separado ao reiniciar o jogo.
 
-Em **Desempenho** há ajustes manuais de 360p a 720p, proporção, nitidez SGSR, número de threads,
-contador de FPS e driver. O SGSR 2 recebe histórico limitado, sem vetores de movimento ou
-profundidade. Use apenas pacotes de driver confiáveis. É possível alternar entre o driver
-importado e o do sistema sem apagar a biblioteca. O jogo roda no processo privado `:game`.
-Ao encerrar a atividade, o processo de jogo termina para reinicializar SDL e o carregador
-Vulkan na próxima partida. O launcher permanece em um processo separado.
+## Teste 10
 
-## Teste 9
+O Teste 9 registrou uma perda do dispositivo Vulkan no envio de comandos em 720p.
+Já havia 2.637 envios concluídos quando o envio 2.638 falhou no quadro 1.143.
+Naquele momento a compilação assíncrona estava desligada, com passes clássicos e
+serialização por quadro. O registro identifica o ponto em que o erro apareceu.
+A operação que provocou a falha da GPU pode ter ocorrido antes.
+
+O APK do Teste 10 usa as nove bibliotecas ARM64 do
+[Hell’s Gate 0.8.8-beta](https://github.com/florinp93/hells-gate-recomp/releases/tag/v0.8.8-beta).
+A compilação compara cada biblioteca com a original após assinar o APK. Os patches
+experimentais de runtime, GPU, SDL e diagnóstico ficam disponíveis no repositório
+para testes isolados. A saída estéreo experimental e o seletor de compilação síncrona
+do Teste 9 saíram desta compilação. A escolha manual de threads é independente por resolução.
+
+- **Original** restaura a configuração de referência, mantém o driver selecionado e
+  volta à proporção automática. Desliga o contador de FPS, TU_DEBUG, a captura de
+  logcat, a medição de GPU e os ajustes experimentais.
+- **Comparar resolução** usa filtro bilinear, 30 FPS e compilação automática em
+  540p, 630p e 720p. O perfil Estável conserva as duas threads em 540p.
+- Em 720p o jogo escolhe seu tamanho nativo. As demais opções usam o parâmetro
+  `render_resolution` da base. A seleção permanece após uma falha.
+- O cache novo fica separado por tamanho, driver e modo de renderização.
+  A primeira sessão de cada combinação pode apresentar pausas de compilação.
+  As pastas de jogo, saves e driver continuam no mesmo lugar.
+
+### Validação no aparelho
+
+Instale sobre o Teste 9. Mantenha o mesmo driver usado na versão de referência.
+Selecione **Original** e repita o trecho que falhava. Depois compare 720p, 630p e
+540p a 30 FPS. Para comparar desempenho após o aquecimento do cache, repita o mesmo
+trecho na segunda execução. Registre também qualquer falha na primeira execução.
+
+Use **Diagnóstico → Exportar diagnóstico ZIP** antes de iniciar a sessão seguinte.
+O ZIP inclui o resumo, o log do SDK e, quando disponível, o registro Android da sessão
+em Downloads. Pode conter caminhos locais e informações de hardware. Os arquivos de
+jogo, saves e caches ficam de fora.
+
+O registro Android indica o tamanho solicitado e o driver escolhido. O log do SDK
+confirma a biblioteca Vulkan carregada. Em resoluções menores, procure `RENDER SIZE`
+para verificar a alteração feita pelo jogo. O modo nativo não gera essa mensagem.
+O resumo usa as amostras `PERF: guest` da versão oficial, com taxas e durações
+arredondadas, e exibe a média ponderada pelo tempo. Os logs antigos com amostras
+`PIXEL guest` conservam P95 e P99 e têm prioridade para evitar dupla contagem.
+
+## Montar o APK do Teste 10 no Linux
+
+Use JDK 21, Python 3, Android SDK 35 e build-tools 35.0.0. Defina `ANDROID_HOME`.
+O script precisa das fontes Java do SDL na revisão do ReXGlue v0.10.0. Em uma cópia
+nova do repositório, execute os comandos abaixo na raiz.
+
+```bash
+sdk=thirdparty/rexglue-sdk
+git clone --branch v0.10.0 --depth 1 https://github.com/rexglue/rexglue-sdk.git "$sdk"
+git -C "$sdk" submodule update --init --depth 1 -- thirdparty/sdl3
+bash android/build-pixel.sh /path/to/HellsGate-0.8.8-beta-android-arm64.apk
+```
+
+O script confere o SHA-256 do APK de entrada. A saída e a chave local de teste ficam em
+`out/pixel-test/`. Guarde a chave fora do Git e reutilize-a para atualizações locais.
+Use `PIXEL_TEST_KEY` para indicar uma chave de teste existente. O APK de entrada, a
+mídia do jogo, as chaves e os binários gerados devem ficar fora do Git.
+
+### Testes da versão atual
+
+```bash
+(cd android && gradle testDebugUnitTest)
+# Requer o módulo Python unicorn.
+python3 android/tests/check_render_sizes.py out/pixel-test/HellsGate-Pixel-0.8.8-test10-arm64.apk
+```
+
+Os testes Java usam Robolectric. As verificações opcionais usam `PIXEL_STANDALONE_XEX`,
+`PIXEL_TU_ZIP` e `PIXEL_TEST5_LOG` apontando para arquivos locais. O teste ARM64
+executa a função de dimensão do próprio APK em memória simulada, com o logger desativado.
+Confere os registradores e as quatro dimensões gravadas nos buffers, inclusive o caminho
+nativo sem parâmetro. A validação de estabilidade e FPS depende de uma partida com a GPU real.
+
+## Histórico de experimentos nativos
+
+As seções dos Testes 5 a 9 descrevem o comportamento das respectivas versões anteriores.
+
+### Teste 9
 
 A configuração de 540p continua assíncrona. Nas demais resoluções a opção inicial
 **Compatibilidade** desliga a criação assíncrona de pipelines e os compiladores de fundo.
@@ -52,7 +124,7 @@ não comprova que o driver aplicou o modo. A alternativa pode elevar a largura d
 e o consumo. Cada resolução guarda sua escolha. A opção **Assíncrona** restaura a
 política de compilação do Teste 8. Nenhuma delas muda a resolução.
 
-## Teste 8
+### Teste 8
 
 Em 1280 × 720, o modo padrão usa passes clássicos Vulkan com cache separado.
 O controle **Voltar à renderização dinâmica em 720p** permite repetir o teste anterior.
@@ -65,7 +137,7 @@ Para testar o erro de envio do Teste 7, mantenha o mesmo driver, selecione 720p 
 Comparar resolução e repita o trecho que falhou. Exporte o ZIP após a partida.
 O novo caminho requer validação física.
 
-## Teste 7
+### Teste 7
 
 Use **Desempenho → Comparar resolução**. A sessão mantém a resolução escolhida inclusive
 após falha. Em 630p e 720p o plugin aguarda a última submissão do quadro anterior antes
@@ -80,7 +152,7 @@ Para validar, abra cada resolução duas vezes, repita o mesmo trecho por cinco 
 exporte o diagnóstico antes de iniciar a próxima sessão. Confirme a resolução do buffer no
 registro e verifique se ocorre perda do dispositivo ou distorção. A validação física está pendente.
 
-## Teste 6
+### Teste 6
 
 Em **Desempenho → Comparar resolução**, os três botões mantêm 30 FPS como meta,
 filtro bilinear e duas threads Vulkan, com os experimentos desligados. O perfil Estável continua
@@ -96,7 +168,7 @@ O runtime pula trechos sem monitoramento de escrita, sem mudar as permissões da
 O SDL reserva 32 buffers de 6 KiB antes de iniciar e obtém ganho e parâmetros de mistura sob
 o mesmo bloqueio. A reserva é de 192 KiB por driver. Isso não altera o código interno do jogo.
 
-## Teste 5
+### Teste 5
 
 O temporizador de VBlank ajusta a espera ao próximo pulso. A recuperação de páginas continua
 ativa e registra as três primeiras ocorrências e depois uma a cada 128. Os controles
@@ -119,38 +191,11 @@ automático no fim de cada buffer primário e pode aumentar latência. Seleciona
 restaura os padrões. Os testes opcionais usam PIXEL_STANDALONE_XEX e PIXEL_TU_ZIP apontando
 para arquivos locais.
 
-## Medição
+## Experimental native builds
 
-**Diagnóstico → Exportar diagnóstico ZIP** grava o resumo, o log atual do SDK quando disponível
-e o registro Android da sessão se ele continuar em Downloads. Nenhum arquivo de jogo, cache ou
-save é incluído. Os logs podem revelar identificadores de hardware e caminhos locais.
-O logcat e a análise por thread só são ativados pela opção de diagnóstico.
-
-O plugin registra `PIXEL guest` no ponto de troca de quadros. Cada linha resume uma janela
-de pelo menos cinco segundos, com FPS do jogo, resolução do buffer, pior intervalo, P95, P99
-e quantidade de intervalos acima de 50 ms. Os percentis são arredondados para cima em
-milissegundos e saturam em 1000 ms. O máximo conserva a duração integral. Não representam
-leituras do painel. Pausas, carregamentos e compilações também entram na medição.
-`PIXEL Vulkan pipeline workers` informa quantas threads foram criadas. O perfil e o driver
-solicitado estão no log Android. Confira a carga real ou o retorno ao sistema no log do SDK.
-
-### Protocolo para comparar desempenho
-
-- Faça uma passagem de aquecimento de cache e depois repita o mesmo trecho de combate por dez
-  minutos. Use o mesmo driver e o mesmo estado térmico inicial. Desligue os dois diagnósticos
-  avançados e mantenha brilho e modo de energia constantes.
-- Para isolar o efeito da resolução, compare 720p e 540p com a mesma meta e a mesma quantidade
-  de threads. Para avaliar as mudanças nativas, compare a base pública e o perfil Original.
-- Exporte um ZIP por rodada. Compare janelas dos dois minutos finais com as dos dois primeiros,
-  incluindo P95, P99, intervalos acima de 50 ms, interrupções de áudio e estado térmico.
-  Observe sombras, transparências, vídeos e sincronização do áudio. A tela inicial não é benchmark.
-
-## Build the test APK on Linux
-
-Requirements include JDK 21, Python 3, CMake 3.25+, Ninja, Android SDK platform 35, build tools
-35.0.0 and NDK r28c. Set `ANDROID_HOME` and `ANDROID_NDK_HOME`. Run from the repository root.
-The first block prepares a **fresh** SDK checkout. For an existing checkout, apply only missing
-patches in the listed order.
+These instructions cover the earlier patched runtime and its benchmarks. Use a separate
+SDK checkout for this work. A full native build needs CMake 3.25+, Ninja and NDK r28c.
+Set `ANDROID_NDK_HOME` and run from the repository root.
 
 ```bash
 sdk=thirdparty/rexglue-sdk
@@ -162,22 +207,7 @@ for patch in rexglue-sdk-v0.10.0 rexglue-sdk-android rexglue-sdk-pixel-android r
 done
 ```
 
-Use the [upstream ARM64 0.8.8-beta package](https://github.com/florinp93/hells-gate-recomp/releases/tag/v0.8.8-beta)
-as input. The build verifies its SHA-256, keeps the original `libmain.so`, shared C++ runtime
-and three driver hook libraries, and rebuilds the SDK runtime, Xenos/Vulkan, SDL3, diagnostics
-helper and Java launcher. The unchanged main library still has the old 2 ms FPS sampler.
-Only a fresh game code generation and full build below remove that sampler. The newer event
-measurements in the GPU plugin work in both builds.
-
-```bash
-bash android/build-pixel.sh /path/to/HellsGate-0.8.8-beta-android-arm64.apk
-```
-
-The signed test APK and its local development key are written under `out/pixel-test/`.
-Keep the test key private and reuse it for local updates. Do not use it for production.
-No game files, SDK checkout, signing key or APK belongs in Git.
-
-## Tests
+### Tests of the experimental patches
 
 ```bash
 mkdir -p out

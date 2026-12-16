@@ -263,7 +263,7 @@ public class LauncherActivity extends Activity {
             presets.addView(item, flex());
         }
         body.addView(presets);
-        hint(body, "FPS indica a meta. A opção de 30 FPS reduz a carga e pode deixar os menus mais lentos.");
+        hint(body, "Original usa 720p nativo, proporção automática e o driver selecionado. Desliga o contador, a análise avançada e o TU_DEBUG.");
         section(body, "Comparar resolução · 30 FPS");
         LinearLayout sizes = row();
         for (PerformanceProfile candidate : PerformanceProfile.COMPARISON) {
@@ -275,10 +275,10 @@ public class LauncherActivity extends Activity {
             }), new LinearLayout.LayoutParams(0, FULL, 1));
         }
         body.addView(sizes, FULL, dp(49));
-        hint(body, "Filtro bilinear. Cada resolução mantém sua própria configuração de compilação.");
+        hint(body, "Bilinear e compilação automática nos três modos. Em 720p, o jogo usa a resolução nativa.");
         section(body, "Imagem e processamento");
         choice(body, "Resolução interna", "render_size", PerformanceProfile.SIZES,
-                new String[]{"640 × 360","800 × 450","960 × 540","1280 × 720","1120 × 630"}, profile.size);
+                new String[]{"640 × 360","800 × 450","960 × 540","1120 × 630","1280 × 720"}, profile.size);
         setting(body, "Meta de quadros", profile.fps() + " FPS", v -> options("Meta de quadros",
                 new String[]{"30 FPS","60 FPS"}, profile.lock30 ? 0 : 1,
                 i -> prefs.edit().putBoolean("lock_30fps", i == 0).apply()));
@@ -288,21 +288,10 @@ public class LauncherActivity extends Activity {
                 new String[]{"Bilinear","SGSR","SGSR 2 · temporal"}, GamePaths.UPSCALER_OFF);
         if (profile.filter.equals("SGSR")) choice(body, "Nitidez do SGSR", "sgsr_sharpness",
                 GamePaths.SHARPNESS_OPTIONS, new String[]{"Suave","Normal","Alta"}, "Normal");
-        String mode = GameLaunch.mode(this, profile);
-        if (!profile.size.equals("960x540")) {
-            boolean custom = GpuDriver.library(this) != null;
-            choice(body, "Compilação · " + profile.size, "pipeline_" + profile.size,
-                    custom ? new String[]{"sync","sysmem","async"} : new String[]{"sync","async"},
-                    custom ? new String[]{"Compatibilidade","Turnip · Sysmem","Assíncrona"} :
-                            new String[]{"Compatibilidade","Assíncrona"}, "sync");
-            if (!mode.equals("async")) hint(body, mode.equals("sysmem")
-                    ? "Compilação síncrona e TU_DEBUG=sysmem nesta resolução. Substitui as opções manuais durante a partida."
-                    : "Espera o shader definitivo. Pode haver pausas ao encontrar novos efeitos.");
-        }
-        if (mode.equals("async")) choice(body, "Threads de compilação Vulkan", "workers", PerformanceProfile.WORKERS,
+        choice(body, "Threads de compilação Vulkan", PerformanceProfile.workerKey(profile.size), PerformanceProfile.WORKERS,
                 new String[]{"Automático","1","2","3","4"}, profile.workers);
         toggle(body, "Contador de FPS no jogo", "show_fps");
-        toggle(body, "Preferir tela a 60 Hz ao limitar a 30 FPS", "prefer60");
+        if (profile.lock30) toggle(body, "Preferir tela a 60 Hz ao limitar a 30 FPS", profile.displayKey());
         section(body, "Driver Vulkan");
         hint(body, "Selecionado para a próxima execução · " + GpuDriver.describe(this));
         LinearLayout drivers = row();
@@ -324,14 +313,8 @@ public class LauncherActivity extends Activity {
             toggle(body, "VBlank a 60 Hz com meta de 30 FPS", "vblank60");
             hint(body, "Teste se o jogo fica preso em 15 FPS. Desative se o movimento ou o áudio acelerar.");
         }
-        toggle(body, "Saída estéreo em vez de multicanal", "stereo");
         toggle(body, "Agrupar envios Vulkan", "batch");
-        if (profile.size.equals("1280x720")) {
-            toggle(body, "Voltar à renderização dinâmica em 720p", "dynamic_720");
-            hint(body, "Desligado usa passes clássicos. Ative para comparar com o Teste 7 sem mudar a resolução.");
-        } else {
-            toggle(body, "Render passes clássicos", "classic_render_passes");
-        }
+        toggle(body, "Render passes clássicos", "classic_render_passes");
         toggle(body, "Rastreamento rápido de memória", "protection_shadow");
         if (GpuDriver.library(this) != null) {
             setting(body, "Turnip · TU_DEBUG", prefs.getString("tu_debug", "").isEmpty()
@@ -354,7 +337,7 @@ public class LauncherActivity extends Activity {
         body.addView(saves);
         gap(body, 20);
         section(body, "Hell’s Gate   /   Pixel Code");
-        hint(body, "0.8.8 Pixel 1   ·   ARM64   ·   ReXGlue / Xenos Vulkan\nProjeto original de florinp93. Adaptação Android da Pixel Code.");
+        hint(body, "0.8.8 Pixel 10   ·   ARM64   ·   ReXGlue / Xenos Vulkan\nProjeto original de florinp93. Adaptação Android da Pixel Code.");
     }
 
     private void diagnostics(LinearLayout body) {
@@ -371,7 +354,7 @@ public class LauncherActivity extends Activity {
         gap(body, 10);
         body.addView(action("Exportar diagnóstico ZIP", true, v -> pick(REPORT)), FULL, dp(48));
         hint(body, "O ZIP reúne os logs do jogo e do Android. Pode conter nomes de arquivos e dados do dispositivo. "
-                + "Os tempos P95 e P99 medem intervalos entre quadros enviados pelo jogo.");
+                + "A média usa os intervalos completos registrados pelo jogo.");
         PowerManager power = getSystemService(PowerManager.class);
         String[] levels = {"Normal","Leve","Moderado","Alto","Crítico","Emergência","Desligamento"};
         int level = power == null ? -1 : power.getCurrentThermalStatus();
@@ -535,7 +518,8 @@ public class LauncherActivity extends Activity {
         control.setMinHeight(dp(51));
         control.setOnCheckedChangeListener((v, checked) -> {
             prefs.edit().putBoolean(key, checked).apply();
-            if (key.equals("dynamic_720") || key.equals("vblank60") || key.equals("batch") || key.equals("stereo") || key.equals("protection_shadow") || key.equals("classic_render_passes")) show(page);
+            if (key.equals("vblank60") || key.equals("batch") || key.equals("protection_shadow")
+                    || key.equals("classic_render_passes") || key.equals("show_fps")) show(page);
         });
         parent.addView(control, FULL, WRAP);
         parent.addView(rule(), FULL, 1);
