@@ -1,0 +1,67 @@
+name: Android Test 14
+on:
+  push:
+    branches: [feature/infernal-motion-touch]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android tools
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Fetch pinned upstream runtime
+        run: |
+          mkdir -p thirdparty
+          git clone --branch v0.10.0 --depth 1 https://github.com/rexglue/rexglue-sdk.git thirdparty/rexglue-sdk
+          git -C thirdparty/rexglue-sdk submodule update --init --depth 1 -- thirdparty/sdl3
+          curl --fail --location --retry 3 https://github.com/florinp93/hells-gate-recomp/releases/download/v0.8.8-beta/HellsGate-0.8.8-beta-android-arm64.apk -o "$RUNNER_TEMP/base.apk"
+      - name: Build and verify APK
+        env:
+          PIXEL_TEST_KEY_B64: ${{ secrets.PIXEL_TEST_KEY_B64 }}
+        run: |
+          if [[ -n "$PIXEL_TEST_KEY_B64" ]]; then
+            umask 077
+            printf '%s' "$PIXEL_TEST_KEY_B64" | base64 --decode > "$RUNNER_TEMP/pixel.p12"
+            export PIXEL_TEST_KEY="$RUNNER_TEMP/pixel.p12"
+            echo "Existing test key provided; compare certificate before updating." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Temporary test signature: not an in-place update of existing installs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          bash android/build-pixel.sh "$RUNNER_TEMP/base.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs out/pixel-test/HellsGate-Pixel-0.8.8-test14-arm64.apk | tee out/pixel-test/certificate.txt
+          if [[ -z "$PIXEL_TEST_KEY_B64" ]]; then
+            mv out/pixel-test/HellsGate-Pixel-0.8.8-test14-arm64.apk out/pixel-test/HellsGate-Pixel-0.8.8-test14-clean-install-only.apk
+          fi
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Launcher regression tests
+        run: gradle -p android testDebugUnitTest --no-daemon
+      - name: ARM64 resolution regression
+        run: |
+          python3 -m venv "$RUNNER_TEMP/testenv"
+          "$RUNNER_TEMP/testenv/bin/pip" install unicorn==2.1.4
+          "$RUNNER_TEMP/testenv/bin/python" android/tests/check_render_sizes.py out/pixel-test/*.apk
+      - name: Upload test APK after checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: hellsgate-test14
+          path: |
+            out/pixel-test/*.apk
+            out/pixel-test/certificate.txt
+          if-no-files-found: error
+      - name: Upload unit-test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-test14-reports
+          path: android/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
