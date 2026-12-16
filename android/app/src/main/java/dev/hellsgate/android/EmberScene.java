@@ -102,7 +102,7 @@ final class EmberScene extends FrameLayout implements SensorEventListener {
         p.setLetterSpacing(0);p.setTypeface(null);p.setTextAlign(Paint.Align.LEFT);
         p.setTextSize(22);p.setColor(0xffffdeb2);p.setLetterSpacing(.17f);
         c.drawText("PIXEL CODE",104,57,p);
-        p.setLetterSpacing(.09f);p.setTextSize(16);c.drawText("ANDROID  ·  TESTE 15",104,87,p);
+        p.setLetterSpacing(.09f);p.setTextSize(16);c.drawText("ANDROID  ·  TESTE 16",104,87,p);
         p.setLetterSpacing(0);
         int[] mark={30,17,21,17,30,16};
         p.setColor(0xffeab066);

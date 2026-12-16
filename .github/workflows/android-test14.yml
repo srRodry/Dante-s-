@@ -1,4 +1,4 @@
-name: Android Test 15
+name: Android Test 16
 on:
   push:
     branches: [feature/infernal-motion-touch]
@@ -58,14 +58,14 @@ jobs:
             echo "Temporary test signature: not an in-place update of existing installs." >> "$GITHUB_STEP_SUMMARY"
           fi
           bash android/build-pixel.sh "$RUNNER_TEMP/base.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs out/pixel-test/HellsGate-Pixel-0.8.8-test15-arm64.apk | tee out/pixel-test/certificate.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs out/pixel-test/HellsGate-Pixel-0.8.8-test16-arm64.apk | tee out/pixel-test/certificate.txt
           if [[ -z "$PIXEL_TEST_KEY_B64" ]]; then
-            mv out/pixel-test/HellsGate-Pixel-0.8.8-test15-arm64.apk out/pixel-test/HellsGate-Pixel-0.8.8-test15-clean-install-only.apk
+            mv out/pixel-test/HellsGate-Pixel-0.8.8-test16-arm64.apk out/pixel-test/HellsGate-Pixel-0.8.8-test16-clean-install-only.apk
           fi
       - name: Upload compiled APK for development testing
         uses: actions/upload-artifact@v4
         with:
-          name: hellsgate-test15-build-only
+          name: hellsgate-test16-build-only
           path: |
             out/pixel-test/*.apk
             out/pixel-test/certificate.txt
@@ -88,7 +88,7 @@ jobs:
       - name: Upload test APK after checks
         uses: actions/upload-artifact@v4
         with:
-          name: hellsgate-test15
+          name: hellsgate-test16
           path: |
             out/pixel-test/*.apk
             out/pixel-test/certificate.txt
@@ -97,6 +97,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: launcher-test15-reports
+          name: launcher-test16-reports
           path: android/app/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore

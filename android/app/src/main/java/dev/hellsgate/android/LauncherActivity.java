@@ -258,7 +258,7 @@ public class LauncherActivity extends Activity {
         }
         body.addView(quick);gap(body,9);
         toggle(body,"Animações e inclinação","motion");toggle(body,"Resposta tátil","haptics");
-        toggle(body,"Ambiência sonora do launcher","ambient_sound_v15");
+        toggle(body,"Trilha ambiente do launcher","ambient_sound_v15");
         toggle(body,"Ícones de ações nos controles","touch_action_icons");
         section(body,"Áudio do jogo");
         choice(body,"Saída SDL","game_audio_backend",new String[]{"auto","AAudio","openslES"},

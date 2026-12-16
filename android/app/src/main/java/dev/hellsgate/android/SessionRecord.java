@@ -15,7 +15,7 @@ import java.util.Properties;
 
 /** Saved before SDL loads, so a native crash or a system kill cannot erase the launch request. */
 final class SessionRecord {
-    static final int TEST_NUMBER = 15;
+    static final int TEST_NUMBER = 16;
     static final String BUILD = "0.8.8-pixel." + TEST_NUMBER;
 
     private SessionRecord() {}

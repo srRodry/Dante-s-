@@ -888,7 +888,7 @@ public class LauncherTest {
         LauncherActivity a=Robolectric.buildActivity(LauncherActivity.class).setup().get();
         a.show(1);
         View root=a.findViewById(android.R.id.content);
-        android.widget.Switch sound=(android.widget.Switch)find(root,"Ambiência sonora do launcher");
+        android.widget.Switch sound=(android.widget.Switch)find(root,"Trilha ambiente do launcher");
         android.widget.Switch icons=(android.widget.Switch)find(root,"Ícones de ações nos controles");
         assertNotNull(sound);assertFalse(sound.isChecked());
         assertNotNull(icons);assertTrue(icons.isChecked());
@@ -899,7 +899,7 @@ public class LauncherTest {
     }
     @Test public void ambienceHasBoundedPcmAndQuietLoopEdges(){
         short[] data=InfernalAudio.generate();
-        assertEquals(128000,data.length);
+        assertEquals(768000,data.length);
         assertEquals(0,data[0]);
         assertEquals(0,data[data.length-1]);
         int peak=0;
