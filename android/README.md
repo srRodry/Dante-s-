@@ -1,6 +1,6 @@
 # Hell’s Gate para Android · Pixel Code
 
-Versão de teste 0.8.8-pixel.7, código 19. Android 10 ou superior, ARM64, Vulkan 1.1.
+Versão de teste 0.8.8-pixel.8, código 20. Android 10 ou superior, ARM64, Vulkan 1.1.
 O pacote `dev.pixelcode.hellsgate` pode coexistir com o original. Cada instalação tem seus
 próprios arquivos, saves, configurações e caches. O aplicativo não contém a mídia do jogo.
 
@@ -36,6 +36,19 @@ profundidade. Use apenas pacotes de driver confiáveis. É possível alternar en
 importado e o do sistema sem apagar a biblioteca. O jogo roda no processo privado `:game`.
 Ao encerrar a atividade, o processo de jogo termina para reinicializar SDL e o carregador
 Vulkan na próxima partida. O launcher permanece em um processo separado.
+
+## Teste 8
+
+Em 1280 × 720, o modo padrão usa passes clássicos Vulkan com cache separado.
+O controle **Voltar à renderização dinâmica em 720p** permite repetir o teste anterior.
+Escolher novamente um perfil redefine esse controle. As demais resoluções mantêm os
+modos anteriores. O registro PIXEL Vulkan render_path informa o caminho efetivo do primeiro
+passe da emulação. A dimensão first_target pode ser a de uma superfície intermediária.
+Para confirmar a resolução de saída do jogo, consulte front nas amostras PIXEL guest.
+
+Para testar o erro de envio do Teste 7, mantenha o mesmo driver, selecione 720p em
+Comparar resolução e repita o trecho que falhou. Exporte o ZIP após a partida.
+O novo caminho requer validação física.
 
 ## Teste 7
 
@@ -129,7 +142,7 @@ sdk=thirdparty/rexglue-sdk
 git clone --branch v0.10.0 --depth 1 https://github.com/rexglue/rexglue-sdk.git "$sdk"
 git -C "$sdk" submodule update --init --depth 1 --jobs 4 -- \
   thirdparty/{cli11,libmspack,FFmpeg,tomlplusplus,simde,xxHash,spdlog,fmt,utfcpp,imgui,sdl3,vulkan-headers,vulkan-memory-allocator,spirv-headers,spirv-tools,glslang,o1heap,inja}
-for patch in rexglue-sdk-v0.10.0 rexglue-sdk-android rexglue-sdk-pixel-android rexglue-sdk-pixel-pacing rexglue-sdk-pixel-efficiency rexglue-sdk-pixel-hd; do
+for patch in rexglue-sdk-v0.10.0 rexglue-sdk-android rexglue-sdk-pixel-android rexglue-sdk-pixel-pacing rexglue-sdk-pixel-efficiency rexglue-sdk-pixel-hd rexglue-sdk-pixel-render-log; do
   git -C "$sdk" apply "$PWD/patches/sdk/$patch.patch"
 done
 ```

@@ -39,7 +39,7 @@ final class SessionReport {
             StringBuilder relevant = new StringBuilder();
             String line;
             while ((line = log.readLine()) != null) {
-                if (line.contains("PIXEL guest") || line.contains("Vulkan driver:") ||
+                if (line.contains("PIXEL Vulkan render_path=") || line.contains("PIXEL guest") || line.contains("Vulkan driver:") ||
                         line.contains("using the system driver") || lost(line)) {
                     relevant.append(line).append('\n');
                 }
@@ -81,6 +81,8 @@ final class SessionReport {
         if (text.contains("using the system driver")) summary += "\nO driver personalizado falhou. O sistema assumiu.";
         else if (loaded.find()) summary += "\nBiblioteca carregada: " + new File(loaded.group(1)).getName();
         else summary += "\nSem confirmação de driver personalizado.";
+        if (text.contains("PIXEL Vulkan render_path=classic")) summary += "\nVulkan · passes clássicos";
+        else if (text.contains("PIXEL Vulkan render_path=dynamic")) summary += "\nVulkan · renderização dinâmica";
         if (lost(text)) summary = "Perda do dispositivo Vulkan. A partida foi interrompida.\n" + summary;
         return summary;
     }

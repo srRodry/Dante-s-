@@ -1,0 +1,17 @@
+diff --git a/src/graphics/vulkan/command_processor.cpp b/src/graphics/vulkan/command_processor.cpp
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -3107,6 +3107,13 @@
+   bool use_dynamic_rendering =
+       REXCVAR_GET(vulkan_dynamic_rendering) && vulkan_device->properties().dynamicRendering;
+ 
++  static thread_local bool pixel_path_logged = false;
++  if (!pixel_path_logged) {
++    pixel_path_logged = true;
++    REXGPU_INFO("PIXEL Vulkan render_path={} first_target={}x{}",
++                use_dynamic_rendering ? "dynamic" : "classic",
++                framebuffer->host_extent.width, framebuffer->host_extent.height);
++  }
+   if (use_dynamic_rendering) {
+     if (in_render_pass_ && current_framebuffer_ == framebuffer &&
+         current_render_pass_ == VK_NULL_HANDLE) {

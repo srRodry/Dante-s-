@@ -372,6 +372,7 @@ public class LauncherTest {
             assertTrue(args.contains("--vulkan_pipeline_creation_threads=2"));
             boolean hd = profile != PerformanceProfile.PRESETS[0];
             assertTrue(args.remove("--pixel_serial_frames=" + hd));
+            assertTrue(args.remove("--vulkan_dynamic_rendering=" + !profile.size.equals("1280x720")));
             assertTrue(args.removeIf(arg -> arg.startsWith("--cache_root=") &&
                     (hd ? arg.contains("/hd7/" + profile.size + "/") : !arg.contains("/hd7/"))));
             if (baseline == null) baseline = args;
@@ -425,5 +426,23 @@ public class LauncherTest {
         assertTrue(SessionReport.read(context).startsWith("Perda do dispositivo Vulkan"));
         assertTrue(SessionReport.lost("PIXEL Vulkan submit failed result=-4 frame=13"));
         assertFalse(SessionReport.lost("PIXEL Vulkan submit failed result=-42 frame=13"));
+    }
+
+    @Test public void hdUsesClassicByDefaultAndCanSwitchWithoutChangingSize() {
+        for (PerformanceProfile p : new PerformanceProfile[] {PerformanceProfile.PRESETS[2],
+                PerformanceProfile.PRESETS[3], PerformanceProfile.COMPARISON[2]}) {
+            p.apply(settings);
+            List<String> args = Arrays.asList(GameLaunch.arguments(context));
+            assertTrue(args.contains("--vulkan_dynamic_rendering=false"));
+            assertTrue(args.contains("--render_resolution=1280x720"));
+            assertTrue(args.stream().anyMatch(a -> a.endsWith("-classic")));
+            settings.edit().putBoolean("dynamic_720", true).apply();
+            args = Arrays.asList(GameLaunch.arguments(context));
+            assertTrue(args.contains("--vulkan_dynamic_rendering=true"));
+            assertTrue(args.contains("--render_resolution=1280x720"));
+            assertTrue(args.stream().anyMatch(a -> a.endsWith("-dynamic")));
+        }
+        assertTrue(SessionReport.parse("PIXEL Vulkan render_path=classic first_target=1280x2048")
+                .contains("passes clássicos"));
     }
 }

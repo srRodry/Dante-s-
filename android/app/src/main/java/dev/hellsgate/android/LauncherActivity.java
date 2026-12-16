@@ -315,7 +315,12 @@ public class LauncherActivity extends Activity {
         }
         toggle(body, "Saída estéreo em vez de multicanal", "stereo");
         toggle(body, "Agrupar envios Vulkan", "batch");
-        toggle(body, "Render passes clássicos", "classic_render_passes");
+        if (profile.size.equals("1280x720")) {
+            toggle(body, "Voltar à renderização dinâmica em 720p", "dynamic_720");
+            hint(body, "Desligado usa passes clássicos. Ative para comparar com o Teste 7 sem mudar a resolução.");
+        } else {
+            toggle(body, "Render passes clássicos", "classic_render_passes");
+        }
         toggle(body, "Rastreamento rápido de memória", "protection_shadow");
         if (GpuDriver.library(this) != null) {
             setting(body, "Turnip · TU_DEBUG", prefs.getString("tu_debug", "").isEmpty()
@@ -519,7 +524,7 @@ public class LauncherActivity extends Activity {
         control.setMinHeight(dp(51));
         control.setOnCheckedChangeListener((v, checked) -> {
             prefs.edit().putBoolean(key, checked).apply();
-            if (key.equals("vblank60") || key.equals("batch") || key.equals("stereo") || key.equals("protection_shadow") || key.equals("classic_render_passes")) show(page);
+            if (key.equals("dynamic_720") || key.equals("vblank60") || key.equals("batch") || key.equals("stereo") || key.equals("protection_shadow") || key.equals("classic_render_passes")) show(page);
         });
         parent.addView(control, FULL, WRAP);
         parent.addView(rule(), FULL, 1);

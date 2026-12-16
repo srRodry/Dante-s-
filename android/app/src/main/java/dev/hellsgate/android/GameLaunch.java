@@ -22,7 +22,9 @@ final class GameLaunch {
         PerformanceProfile profile = PerformanceProfile.read(GamePaths.prefs(context));
         GamePaths.userData(context).mkdirs();
         boolean hd = profile.size.equals("1120x630") || profile.size.equals("1280x720");
-        boolean classic = GamePaths.prefs(context).getBoolean("classic_render_passes", false);
+        boolean classic = profile.size.equals("1280x720")
+                ? !GamePaths.prefs(context).getBoolean("dynamic_720", false)
+                : GamePaths.prefs(context).getBoolean("classic_render_passes", false);
         File cache = GamePaths.cache(context);
         if (hd) {
             File driver = GpuDriver.library(context);
