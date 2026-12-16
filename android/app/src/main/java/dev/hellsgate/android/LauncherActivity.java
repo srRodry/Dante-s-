@@ -275,7 +275,7 @@ public class LauncherActivity extends Activity {
             }), new LinearLayout.LayoutParams(0, FULL, 1));
         }
         body.addView(sizes, FULL, dp(49));
-        hint(body, "Bilinear e 2 threads. Em 630p e 720p, o Vulkan aguarda o quadro anterior e usa caches separados.");
+        hint(body, "Filtro bilinear. Cada resolução mantém sua própria configuração de compilação.");
         section(body, "Imagem e processamento");
         choice(body, "Resolução interna", "render_size", PerformanceProfile.SIZES,
                 new String[]{"640 × 360","800 × 450","960 × 540","1280 × 720","1120 × 630"}, profile.size);
@@ -288,7 +288,18 @@ public class LauncherActivity extends Activity {
                 new String[]{"Bilinear","SGSR","SGSR 2 · temporal"}, GamePaths.UPSCALER_OFF);
         if (profile.filter.equals("SGSR")) choice(body, "Nitidez do SGSR", "sgsr_sharpness",
                 GamePaths.SHARPNESS_OPTIONS, new String[]{"Suave","Normal","Alta"}, "Normal");
-        choice(body, "Threads de compilação Vulkan", "workers", PerformanceProfile.WORKERS,
+        String mode = GameLaunch.mode(this, profile);
+        if (!profile.size.equals("960x540")) {
+            boolean custom = GpuDriver.library(this) != null;
+            choice(body, "Compilação · " + profile.size, "pipeline_" + profile.size,
+                    custom ? new String[]{"sync","sysmem","async"} : new String[]{"sync","async"},
+                    custom ? new String[]{"Compatibilidade","Turnip · Sysmem","Assíncrona"} :
+                            new String[]{"Compatibilidade","Assíncrona"}, "sync");
+            if (!mode.equals("async")) hint(body, mode.equals("sysmem")
+                    ? "Compilação síncrona e TU_DEBUG=sysmem nesta resolução. Substitui as opções manuais durante a partida."
+                    : "Espera o shader definitivo. Pode haver pausas ao encontrar novos efeitos.");
+        }
+        if (mode.equals("async")) choice(body, "Threads de compilação Vulkan", "workers", PerformanceProfile.WORKERS,
                 new String[]{"Automático","1","2","3","4"}, profile.workers);
         toggle(body, "Contador de FPS no jogo", "show_fps");
         toggle(body, "Preferir tela a 60 Hz ao limitar a 30 FPS", "prefer60");

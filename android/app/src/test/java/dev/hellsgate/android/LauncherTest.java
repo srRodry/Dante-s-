@@ -78,7 +78,7 @@ public class LauncherTest {
             List<String> args = Arrays.asList(GameLaunch.arguments(context));
             assertTrue(args.contains("--render_resolution=" + p.size));
             assertTrue(args.contains("--video_mode_refresh_rate=" + p.fps()));
-            assertTrue(args.contains("--vulkan_pipeline_creation_threads=" + p.workers));
+            assertTrue(args.contains("--vulkan_pipeline_creation_threads=" + (p.size.equals("960x540") ? p.workers : "0")));
             HashSet<String> names = new HashSet<>();
             for (String arg : args) assertTrue(names.add(arg.split("=", 2)[0]));
         }
@@ -160,6 +160,13 @@ public class LauncherTest {
         for (String arg : GameLaunch.arguments(context)) assertFalse(arg.contains("vulkan_custom_driver"));
         GpuDriver.useSystem(context, false);
         assertEquals(driver, GpuDriver.library(context));
+        PerformanceProfile.COMPARISON[2].apply(settings);
+        settings.edit().putString("pipeline_1280x720","sysmem").apply();
+        assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--vulkan_custom_driver_tu_debug=sysmem"));
+        assertEquals("example", settings.getString("tu_debug", ""));
+        GpuDriver.useSystem(context, true);
+        assertEquals("sync", GameLaunch.mode(context, PerformanceProfile.read(settings)));
+        GpuDriver.useSystem(context, false);
         header[18] = 62;
         Files.write(archive.toPath(), header);
         assertThrows(IOException.class, () -> GpuDriver.importFrom(context, Uri.fromFile(archive)));
@@ -369,12 +376,13 @@ public class LauncherTest {
             java.util.List<String> args = new java.util.ArrayList<>(Arrays.asList(GameLaunch.arguments(context)));
             assertTrue(args.remove("--render_resolution=" + profile.size));
             assertTrue(args.contains("--video_mode_refresh_rate=30"));
-            assertTrue(args.contains("--vulkan_pipeline_creation_threads=2"));
             boolean hd = profile != PerformanceProfile.PRESETS[0];
+            assertTrue(args.remove("--async_shader_compilation=" + !hd));
+            assertTrue(args.remove("--vulkan_pipeline_creation_threads=" + (hd ? "0" : "2")));
             assertTrue(args.remove("--pixel_serial_frames=" + hd));
             assertTrue(args.remove("--vulkan_dynamic_rendering=" + !profile.size.equals("1280x720")));
             assertTrue(args.removeIf(arg -> arg.startsWith("--cache_root=") &&
-                    (hd ? arg.contains("/hd7/" + profile.size + "/") : !arg.contains("/hd7/"))));
+                    (hd ? arg.contains("/pixel9/sync/" + profile.size + "/") : !arg.contains("/hd7/"))));
             if (baseline == null) baseline = args;
             else assertEquals(baseline, args);
         }
@@ -444,5 +452,18 @@ public class LauncherTest {
         }
         assertTrue(SessionReport.parse("PIXEL Vulkan render_path=classic first_target=1280x2048")
                 .contains("passes clássicos"));
+    }
+
+    @Test public void resolutionModesAreIndependentAndKeepOriginalSize() {
+        for (String size : PerformanceProfile.SIZES) {
+            settings.edit().putString("render_size", size).apply();
+            List<String> args = Arrays.asList(GameLaunch.arguments(context));
+            assertTrue(args.contains("--render_resolution=" + size));
+            assertTrue(args.contains("--async_shader_compilation=" + size.equals("960x540")));
+            settings.edit().putString("pipeline_" + size, "async").apply();
+            assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--async_shader_compilation=true"));
+        }
+        assertTrue(SessionReport.parse("PIXEL Vulkan pipeline workers=0 logical_processors=8 async=false")
+                .contains("Compilação síncrona"));
     }
 }

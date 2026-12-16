@@ -18,6 +18,14 @@ final class GameLaunch {
                 .putExtra("prefer60", profile.lock30 && GamePaths.prefs(context).getBoolean("prefer60", true));
     }
 
+    static String mode(Context context, PerformanceProfile profile) {
+        if (profile.size.equals("960x540")) return "async";
+        String selected = GamePaths.prefs(context).getString("pipeline_" + profile.size, "sync");
+        if ("async".equals(selected)) return selected;
+        if ("sysmem".equals(selected) && GpuDriver.library(context) != null) return selected;
+        return "sync";
+    }
+
     static String[] arguments(Context context) {
         PerformanceProfile profile = PerformanceProfile.read(GamePaths.prefs(context));
         GamePaths.userData(context).mkdirs();
@@ -25,11 +33,13 @@ final class GameLaunch {
         boolean classic = profile.size.equals("1280x720")
                 ? !GamePaths.prefs(context).getBoolean("dynamic_720", false)
                 : GamePaths.prefs(context).getBoolean("classic_render_passes", false);
+        String mode = mode(context, profile);
+        boolean async = mode.equals("async");
         File cache = GamePaths.cache(context);
-        if (hd) {
+        if (hd || !async) {
             File driver = GpuDriver.library(context);
             String key = driver == null ? "system" : "custom-" + driver.length() + "-" + driver.lastModified();
-            cache = new File(cache, "hd7/" + profile.size + "/" + key + (classic ? "-classic" : "-dynamic"));
+            cache = new File(cache, (async ? "hd7/" : "pixel9/" + mode + "/") + profile.size + "/" + key + (classic ? "-classic" : "-dynamic"));
         }
         cache.mkdirs();
         // The SDK defaults to <executable folder>/logs, which is the read-only native lib dir.
@@ -58,7 +68,8 @@ final class GameLaunch {
                 "--pixel_stereo=" + GamePaths.prefs(context).getBoolean("stereo", false),
                 "--vulkan_submit_on_primary_buffer_end=" + !GamePaths.prefs(context).getBoolean("batch", false),
                 "--render_resolution=" + profile.size,
-                "--vulkan_pipeline_creation_threads=" + profile.workers,
+                "--async_shader_compilation=" + async,
+                "--vulkan_pipeline_creation_threads=" + (async ? profile.workers : "0"),
                 // Classic render passes avoid a large per-vkCmdBeginRendering driver allocation
                 // on Adreno (faster), but are experimental here: optional, off by default.
                 "--vulkan_dynamic_rendering="
@@ -78,7 +89,7 @@ final class GameLaunch {
         File driver = GpuDriver.library(context);
         if (driver != null) {
             args.add("--vulkan_custom_driver=" + driver.getAbsolutePath());
-            String tuDebug = GamePaths.prefs(context).getString("tu_debug", "");
+            String tuDebug = mode.equals("sysmem") ? "sysmem" : GamePaths.prefs(context).getString("tu_debug", "");
             if (!tuDebug.isEmpty()) args.add("--vulkan_custom_driver_tu_debug=" + tuDebug);
         }
         return args.toArray(new String[0]);

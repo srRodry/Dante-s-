@@ -83,6 +83,9 @@ final class SessionReport {
         else summary += "\nSem confirmação de driver personalizado.";
         if (text.contains("PIXEL Vulkan render_path=classic")) summary += "\nVulkan · passes clássicos";
         else if (text.contains("PIXEL Vulkan render_path=dynamic")) summary += "\nVulkan · renderização dinâmica";
+        if (text.contains("PIXEL Vulkan pipeline workers=0 ") && text.contains(" async=false"))
+            summary += "\nCompilação síncrona";
+        if (text.contains("Vulkan driver: TU_DEBUG=sysmem")) summary += "\nSysmem solicitado";
         if (lost(text)) summary = "Perda do dispositivo Vulkan. A partida foi interrompida.\n" + summary;
         return summary;
     }

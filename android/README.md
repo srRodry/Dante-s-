@@ -1,6 +1,6 @@
 # Hell’s Gate para Android · Pixel Code
 
-Versão de teste 0.8.8-pixel.8, código 20. Android 10 ou superior, ARM64, Vulkan 1.1.
+Versão de teste 0.8.8-pixel.9, código 21. Android 10 ou superior, ARM64, Vulkan 1.1.
 O pacote `dev.pixelcode.hellsgate` pode coexistir com o original. Cada instalação tem seus
 próprios arquivos, saves, configurações e caches. O aplicativo não contém a mídia do jogo.
 
@@ -17,12 +17,12 @@ próprios arquivos, saves, configurações e caches. O aplicativo não contém a
 
 ## Perfis
 
-| Perfil | Resolução interna | Meta | Compiladores Vulkan | Ampliação |
+| Perfil | Resolução interna | Meta | Compilação padrão | Ampliação |
 | --- | --- | --- | --- | --- |
-| Estável, inicial | 960 × 540 | 30 FPS | 2 | Bilinear |
-| Desempenho | 800 × 450 | 60 FPS | 3 | Bilinear |
-| Qualidade | 1280 × 720 | 30 FPS | 3 | SGSR |
-| Original | 1280 × 720 | 60 FPS | Automático | Bilinear |
+| Estável, inicial | 960 × 540 | 30 FPS | 2 threads | Bilinear |
+| Desempenho | 800 × 450 | 60 FPS | Síncrona | Bilinear |
+| Qualidade | 1280 × 720 | 30 FPS | Síncrona | SGSR |
+| Original | 1280 × 720 | 60 FPS | Síncrona | Bilinear |
 
 Os nomes representam objetivos. A taxa observada depende da cena, do driver e do aparelho.
 O perfil Original reproduz as configurações de vídeo da base usando o mesmo runtime modificado.
@@ -36,6 +36,21 @@ profundidade. Use apenas pacotes de driver confiáveis. É possível alternar en
 importado e o do sistema sem apagar a biblioteca. O jogo roda no processo privado `:game`.
 Ao encerrar a atividade, o processo de jogo termina para reinicializar SDL e o carregador
 Vulkan na próxima partida. O launcher permanece em um processo separado.
+
+## Teste 9
+
+A configuração de 540p continua assíncrona. Nas demais resoluções a opção inicial
+**Compatibilidade** desliga a criação assíncrona de pipelines e os compiladores de fundo.
+A pré-compilação pode demorar mais e efeitos inéditos podem gerar pausas.
+Confira `PIXEL Vulkan pipeline workers=0` e `async=false` no log.
+
+Mantenha a resolução, taxa e driver usados na falha. Repita a mesma cena em duas partidas
+e exporte os dois diagnósticos. Se o erro persistir, em **Desempenho → Compilação**,
+com um driver Turnip importado, selecione **Turnip · Sysmem**. Esse modo pede
+`TU_DEBUG=sysmem` no lugar das opções manuais durante a partida. O registro da variável
+não comprova que o driver aplicou o modo. A alternativa pode elevar a largura de banda
+e o consumo. Cada resolução guarda sua escolha. A opção **Assíncrona** restaura a
+política de compilação do Teste 8. Nenhuma delas muda a resolução.
 
 ## Teste 8
 
