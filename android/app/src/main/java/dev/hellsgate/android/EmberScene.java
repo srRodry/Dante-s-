@@ -11,6 +11,8 @@ final class EmberScene extends FrameLayout implements SensorEventListener {
     final LauncherActivity a;
     final Bitmap landscape, doors;
     final Paint p=new Paint(3);
+    final Path rim=new Path();
+    final InfernalParticles particles=new InfernalParticles();
     final SensorManager sm;
     float tilt,base=Float.NaN,progress=1;
     boolean active,launching;
@@ -107,7 +109,7 @@ final class EmberScene extends FrameLayout implements SensorEventListener {
         for(int y=0;y<6;y++)for(int x=0;x<5;x++)if((mark[y]&(16>>x))!=0)
             c.drawRect(36+10*x,32+10*y,45+10*x,41+10*y,p);
         float wave=active?(float)Math.sin(SystemClock.uptimeMillis()*.003):0;
-        Path rim=new Path();
+        rim.reset();
         rim.moveTo(247,585);rim.lineTo(285,535);rim.lineTo(745,535);rim.lineTo(783,585);
         rim.lineTo(745,635);rim.lineTo(285,635);rim.close();
         p.setColor(play.isPressed()?0xffad490a:0xe63b0e04);c.drawPath(rim,p);
@@ -116,7 +118,19 @@ final class EmberScene extends FrameLayout implements SensorEventListener {
             p.setStrokeWidth(i*6);p.setColor(Color.argb((int)(80+40*wave)/i,255,65,0));c.drawPath(rim,p);
         }
         p.setStrokeWidth(play.isFocused()?6:2);p.setColor(0xffffc379);c.drawPath(rim,p);
-        p.setStrokeWidth(1);p.setStyle(Paint.Style.FILL);c.restore();
+        p.setStrokeWidth(1);p.setStyle(Paint.Style.FILL);
+        if(active){
+            float time=SystemClock.uptimeMillis()*.001f;
+            for(int i=0;i<22;i++){
+                float phase=(time*(.38f+(i%4)*.08f)+i*.173f)%1f;
+                float x=291+i*21+(float)Math.sin(time*2+i)*8;
+                float y=631-phase*(19+i%5*5);
+                p.setColor(Color.argb((int)(145*(1-phase)),255,72+i%4*25,12));
+                c.drawLine(x,631,x+(float)Math.sin(i+time)*7,y,p);
+                c.drawCircle(x,y,1.5f,p);
+            }
+        }
+        c.restore();
     }
     void title(Canvas c,String s,int y,int size,int width){
         p.setTextSize(size);p.setTextScaleX(width/p.measureText(s));
@@ -128,6 +142,7 @@ final class EmberScene extends FrameLayout implements SensorEventListener {
         super.dispatchDraw(c);
         int w=getWidth(),h=getHeight();
         if(launching)c.drawColor(Color.argb((int)(255*Math.min(1,progress*3)),0,0,0));
+        if(progress<1){particles.draw(c,w,h,0,42,.8f);}
         if(progress<1&&doors!=null){
             float d=w*.5f*progress;
             p.setAlpha(launching?(int)(255*Math.min(1,progress*6)):255);
@@ -139,13 +154,7 @@ final class EmberScene extends FrameLayout implements SensorEventListener {
             p.setAlpha(255);
         }
         if(!active||launching)return;
-        float t=SystemClock.uptimeMillis()%1000000*.001f;
-        for(int i=0;i<56;i++){
-            float z=.32f+i%7*.11f;
-            float y=(i*.317f+t*z*.08f)%1;
-            p.setColor(i%4==0?0x99d2bdb0:0xccff861e);
-            c.drawCircle(w*((i*.618f)%1+z*(.035f*tilt+.012f*(float)Math.sin(i+t*z))),h*(1-y),z*h*.0027f,p);
-        }
+        particles.draw(c,w,h,tilt,64,1f);
         removeCallbacks(tick);postDelayed(tick,42);
     }
     protected void onDetachedFromWindow(){running(false);reset();super.onDetachedFromWindow();}

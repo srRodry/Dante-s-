@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -70,11 +71,19 @@ public class TouchControlsView extends View {
             else TouchBridge.axis(DEVICE_ID, axis, -1.0f);
         }
         @Override void draw(Canvas c) {
-            fill.setColor(pressed ? 0x99FFFFFF : 0x40FFFFFF);
-            c.drawCircle(cx, cy, r, fill);
-            c.drawCircle(cx, cy, r, stroke);
-            text.setTextSize(r * (label.length() > 2 ? 0.55f : 0.8f));
-            c.drawText(label, cx, cy - (text.descent() + text.ascent()) / 2, text);
+            int kind=actionKind(key,axis);
+            boolean semantic=actionIcons&&kind>=0;
+            shell(c,cx,cy,r,pressed);
+            text.setColor(0xffffe7c5);
+            if(semantic){
+                c.save();c.translate(cx,cy-r*.13f);c.scale(r*.58f,r*.58f);
+                InfernalIcon.drawGlyph(c,kind,glyph,iconPath,0xffffd59a);c.restore();
+                text.setTextSize(r*.42f);
+                c.drawText(label,cx,cy+r*.67f,text);
+            }else{
+                text.setTextSize(r*(label.length()>2?.45f:.71f));
+                c.drawText(label,cx,cy-(text.descent()+text.ascent())/2,text);
+            }
         }
     }
 
@@ -117,16 +126,32 @@ public class TouchControlsView extends View {
             TouchBridge.axis(DEVICE_ID, axisY, clamp(vy));
         }
         @Override void draw(Canvas c) {
-            fill.setColor(0x30FFFFFF);
-            c.drawCircle(cx, cy, r, fill);
-            c.drawCircle(cx, cy, r, stroke);
-            fill.setColor(pointer >= 0 ? 0x99FFFFFF : 0x60FFFFFF);
-            c.drawCircle(cx + kx, cy + ky, r * 0.45f, fill);
-            text.setTextSize(r * 0.3f);
-            c.drawText(label, cx + kx, cy + ky - (text.descent() + text.ascent()) / 2, text);
+            shell(c,cx,cy,r,pointer>=0);
+            stroke.setColor(0x70c99365);stroke.setStrokeWidth(Math.max(1,r*.017f));
+            c.drawCircle(cx,cy,r*.72f,stroke);
+            fill.setColor(pointer>=0?0xb0a84919:0x684c3022);
+            c.drawCircle(cx+kx,cy+ky,r*.43f,fill);
+            c.drawCircle(cx+kx,cy+ky,r*.43f,stroke);
+            if(actionIcons){
+                c.save();c.translate(cx+kx,cy+ky-r*.05f);c.scale(r*.24f,r*.24f);
+                InfernalIcon.drawGlyph(c,axisX==AXIS_LX?12:13,glyph,iconPath,0xffefd6b1);c.restore();
+            }
+            text.setColor(0xfff6e4cb);text.setTextSize(r*.23f);
+            c.drawText(label,cx+kx,cy+ky+(actionIcons?r*.32f:-(text.descent()+text.ascent())/2),text);
         }
     }
 
+    private final Paint glyph=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path iconPath=new Path();
+    private final boolean actionIcons;
+    private static int actionKind(int key,int axis){
+        switch(key){case KEY_X:return 4;case KEY_Y:return 5;case KEY_A:return 6;case KEY_B:return 7;case KEY_L1:return 9;case KEY_R1:return 11;case -1:return axis==AXIS_LT?8:10;default:return -1;}
+    }
+    private void shell(Canvas c,float x,float y,float r,boolean pressed){
+        fill.setColor(pressed?0x9f8e3310:0x50130c08);c.drawCircle(x,y,r,fill);
+        stroke.setStrokeWidth(Math.max(1,r*.035f));stroke.setColor(pressed?0xffffae54:0x99c7996d);c.drawCircle(x,y,r,stroke);
+        stroke.setStrokeWidth(Math.max(1,r*.013f));stroke.setColor(pressed?0xaaffd999:0x506f4a31);c.drawCircle(x,y,r*.88f,stroke);
+    }
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -147,6 +172,7 @@ public class TouchControlsView extends View {
         text.setFakeBoldText(true);
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         visible = p.getBoolean("visible", true);
+        actionIcons=GamePaths.prefs(context).getBoolean("touch_action_icons",true);
         setFocusable(false);
     }
 
@@ -174,11 +200,11 @@ public class TouchControlsView extends View {
         releaseAll();
         controls.clear();
         float u = Math.min(w, h);          // short side
-        float face = u * 0.075f;           // face button radius
-        float small = u * 0.06f;
+        float face = u * 0.068f;           // face button radius
+        float small = u * 0.049f;
 
         // Face buttons (Xbox layout), lower right.
-        float fx = w - u * 0.24f, fy = h - u * 0.28f, sp = face * 1.55f;
+        float fx = w - u * 0.24f, fy = h - u * 0.28f, sp = face * 1.72f;
         controls.add(place(new Button("A", KEY_A), fx, fy + sp, face));
         controls.add(place(new Button("B", KEY_B), fx + sp, fy, face));
         controls.add(place(new Button("X", KEY_X), fx - sp, fy, face));
@@ -202,7 +228,7 @@ public class TouchControlsView extends View {
         controls.add(place(new Button("▶", KEY_DPAD_RIGHT), dx + ds, dy, small * 0.75f));
 
         // Sticks: left stick lower left, right stick left of the face buttons.
-        float stickR = u * 0.13f;
+        float stickR = u * 0.112f;
         leftStick = new Stick("L", AXIS_LX, AXIS_LY, (u * 0.26f) / w, (h - u * 0.24f) / h);
         place(leftStick, u * 0.26f, h - u * 0.24f, stickR);
         controls.add(leftStick);
@@ -232,7 +258,8 @@ public class TouchControlsView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         // Toggle is always drawn, faintly.
-        fill.setColor(0x30FFFFFF);
+        fill.setColor(0x60281a12);
+        text.setColor(0xfff6e4cb);
         canvas.drawRoundRect(toggleRect, 12, 12, fill);
         text.setTextSize(toggleRect.height() * 0.35f);
         canvas.drawText(visible ? "ocultar" : "exibir", toggleRect.centerX(),
@@ -261,8 +288,12 @@ public class TouchControlsView extends View {
                 }
                 if (!visible) return false;
                 Control hit = null;
+                float best=Float.MAX_VALUE;
                 for (Control c : controls) {
-                    if (c.pointer < 0 && !(c instanceof Stick) && c.hit(x, y)) { hit = c; break; }
+                    if(c.pointer<0 && !(c instanceof Stick) && c.hit(x,y)){
+                        float distance=(x-c.cx)*(x-c.cx)+(y-c.cy)*(y-c.cy);
+                        if(distance<best){hit=c;best=distance;}
+                    }
                 }
                 if (hit == null) {
                     for (Control c : controls) {

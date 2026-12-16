@@ -68,20 +68,32 @@ public class LauncherActivity extends Activity {
         modal.setClickable(true);
         modal.setBackgroundColor(0xf0100805);
         root.addView(frame);root.addView(modal);
+        ambient=new InfernalAudio(this);
         setContentView(root);
         show(state==null?0:state.getInt("page"));
         if(state==null&&gate!=null)gate.post(()->{if(gate!=null&&!starting)gate.transition(null);});
     }
     EmberScene gate;
+    private InfernalBackdrop atmosphere;
+    private InfernalAudio ambient;
+    private boolean resumed;
+    private void syncAtmosphere(){
+        boolean active=resumed&&hasWindowFocus()&&!starting&&task==0;
+        if(atmosphere!=null)atmosphere.running(active);
+        if(ambient!=null)ambient.running(active&&prefs.getBoolean("ambient_sound",true));
+    }
     protected void onSaveInstanceState(Bundle b){
         b.putInt("page",page);b.putParcelable("pendingTree",pendingTree);super.onSaveInstanceState(b);
     }
     protected void onResume(){
         super.onResume();
+        resumed=true;
         if(starting){starting=false;show(0);}
-        if(gate!=null)gate.running(true);
+        if(gate!=null)gate.running(hasWindowFocus());
+        syncAtmosphere();
     }
     protected void onPause(){
+        resumed=false;syncAtmosphere();
         if(gate!=null){gate.running(false);if(!starting||gate.anim!=null)gate.reset();}
         super.onPause();
     }
@@ -89,10 +101,15 @@ public class LauncherActivity extends Activity {
         if(starting&&gate!=null){frame.removeAllViews();gate=null;}
         super.onStop();
     }
+    @Override protected void onDestroy(){
+        if(ambient!=null)ambient.close();
+        super.onDestroy();
+    }
     public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
         if(focus)getWindow().getDecorView().setSystemUiVisibility(5894);
-        if(gate!=null)gate.running(focus&&!starting);
+        if(gate!=null)gate.running(focus&&resumed&&!starting);
+        syncAtmosphere();
     }
     public void onBackPressed(){
         if(starting)return;
@@ -117,14 +134,18 @@ public class LauncherActivity extends Activity {
     void show(int index){
         if(task!=0||starting)return;
         int offset=index==page&&scroll!=null?scroll.getScrollY():0;
-        frame.removeAllViews();gate=null;scroll=null;page=index;
-        if(page==0){home();return;}
+        boolean changed=index!=page;
+        frame.removeAllViews();gate=null;atmosphere=null;scroll=null;page=index;
+        if(page==0){home();syncAtmosphere();return;}
+        atmosphere=new InfernalBackdrop(this,page);
+        frame.addView(atmosphere,new FrameLayout.LayoutParams(FULL,FULL));
         String[] titles={"","Configurações","Importar jogo","Diagnóstico","Driver GPU","Saves","Limbo · Vídeo","Ira · Desempenho","Heresia · Experimental"};
         LinearLayout panel=column();
-        panel.setBackgroundColor(BG);
+        panel.setBackgroundColor(0x40110c09);
         int margin=dp(24);
         LinearLayout head=row();
         head.setPadding(margin,0,margin,0);
+        head.setBackground(shape(0xd91b100b,0x995c3822,0));
         head.addView(action("‹ Voltar",false,v->onBackPressed()),dp(90),dp(42));
         TextView label=text(titles[page],18,INK,false);label.setTypeface(titleFont);label.setGravity(Gravity.CENTER);
         head.addView(label,flex());head.addView(text("PIXEL CODE",12,GOLD,true),dp(90),WRAP);
@@ -132,6 +153,12 @@ public class LauncherActivity extends Activity {
         ScrollView sc=new ScrollView(this);scroll=sc;
         LinearLayout body=column();body.setPadding(margin,dp(14),margin,dp(28));sc.addView(body);
         panel.addView(sc);frame.addView(panel);
+        syncAtmosphere();
+        if(changed&&atmosphere.motion()){
+            panel.setAlpha(.25f);panel.setTranslationX(dp(12));
+            panel.animate().alpha(1f).translationX(0f).setDuration(240).start();
+            atmosphere.flare();
+        }
         switch(page){
             case 1:config(body);break;
             case 2:files(body);break;
@@ -166,7 +193,7 @@ public class LauncherActivity extends Activity {
         int[] links={2,4,5,1};
         for(int i=0;i<4;i++){
             LinearLayout card=row();int link=links[i];
-            TextView icon=text(icons[i],23,GOLD,false);icon.setGravity(Gravity.CENTER);
+            InfernalIcon icon=new InfernalIcon(this,i);icon.setContentDescription(icons[i]);
             card.addView(icon,new LinearLayout.LayoutParams(0,FULL,.235f));
             LinearLayout info=column();info.setGravity(Gravity.CENTER_VERTICAL);
             TextView name=text(names[i],16,INK,false);name.setTypeface(Typeface.SERIF);
@@ -230,6 +257,8 @@ public class LauncherActivity extends Activity {
         }
         body.addView(quick);gap(body,9);
         toggle(body,"Animações e inclinação","motion");toggle(body,"Resposta tátil","haptics");
+        toggle(body,"Ambiência sonora do launcher","ambient_sound");
+        toggle(body,"Ícones de ações nos controles","touch_action_icons");
         hint(body,"Use o direcional para navegar, A para confirmar e B para voltar. Em Ira, compare as cinco resoluções e acesse o perfil Original.");
     }
     private void launchGame(boolean reference) {
@@ -249,6 +278,7 @@ public class LauncherActivity extends Activity {
             return;
         }
         starting = true;
+        syncAtmosphere();
         gate.running(false);
         gate.transition(()->{startActivity(GameLaunch.intent(this,reference));overridePendingTransition(0,0);});
     }
@@ -591,13 +621,18 @@ public class LauncherActivity extends Activity {
 
     private void toggle(LinearLayout parent, String title, String key) {
         Switch control = new Switch(this);
-        control.setChecked(prefs.getBoolean(key, key.equals("motion") || key.equals("haptics") || key.equals("prefer60") || key.equals("seed_cache")));
+        control.setChecked(prefs.getBoolean(key, key.equals("motion") || key.equals("haptics") || key.equals("prefer60") || key.equals("seed_cache") || key.equals("ambient_sound") || key.equals("touch_action_icons")));
         control.setText(title);
         control.setTextSize(15);
         control.setTextColor(INK);
         control.setMinHeight(dp(51));
+        control.setPadding(dp(10),0,dp(10),0);
+        control.setBackground(shape(0x60241610,0,6));
+        control.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{GOLD,0xff96877b}));
+        control.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xff86431e,0xff493a32}));
         control.setOnCheckedChangeListener((v, checked) -> {
             prefs.edit().putBoolean(key, checked).apply();
+            if(key.equals("motion")||key.equals("ambient_sound"))syncAtmosphere();
             if (key.equals("vblank60") || key.equals("batch") || key.equals("protection_shadow")
                     || key.equals("classic_render_passes") || key.equals("show_fps")) show(page);
         });
@@ -608,6 +643,7 @@ public class LauncherActivity extends Activity {
     private void setting(LinearLayout parent, String title, String value, View.OnClickListener onClick) {
         LinearLayout setting = row();
         setting.setMinimumHeight(dp(51));
+        setting.setPadding(dp(10),0,dp(10),0);
         setting.addView(text(title, 15, INK, false), flex());
         TextView field = text(value + "    ›", 14, GOLD, true);
         field.setMaxWidth(dp(215));
@@ -615,7 +651,7 @@ public class LauncherActivity extends Activity {
         field.setSingleLine(true);
         setting.addView(field);
         setting.setFocusable(true); setting.setOnClickListener(onClick);
-        setting.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30ffab63), null, null));
+        setting.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30ffab63), shape(0x6b24130e,0,6), null));
         parent.addView(setting, FULL, WRAP);
         parent.addView(rule(), FULL, 1);
     }
@@ -649,7 +685,8 @@ public class LauncherActivity extends Activity {
 
     private GradientDrawable shape(int color, int stroke, int radius) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
+        if(color==CARD)d.setColors(new int[]{0xd12d1b12,0xb5180e0a});
+        else d.setColor(color);
         d.setCornerRadius(dp(radius));
         if (stroke != 0) d.setStroke(dp(1), stroke);
         return d;
@@ -657,7 +694,7 @@ public class LauncherActivity extends Activity {
 
     private View rule() {
         View v = new View(this);
-        v.setBackgroundColor(LINE);
+        v.setBackgroundColor(0x9962422b);
         return v;
     }
 
