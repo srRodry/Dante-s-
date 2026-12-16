@@ -15,7 +15,7 @@ import java.util.Properties;
 
 /** Saved before SDL loads, so a native crash or a system kill cannot erase the launch request. */
 final class SessionRecord {
-    static final int TEST_NUMBER = 12;
+    static final int TEST_NUMBER = 13;
     static final String BUILD = "0.8.8-pixel." + TEST_NUMBER;
 
     private SessionRecord() {}
@@ -60,8 +60,20 @@ final class SessionRecord {
                 || pointer(c, true).getBaseFile().isFile();
     }
 
+    static String battery(Context c){
+        try {
+            Intent i=c.registerReceiver(null,new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if(i!=null){
+                int t=i.getIntExtra("temperature",-999), l=i.getIntExtra("level",-1), s=i.getIntExtra("scale",0);
+                return (t==-999?"—":String.format(java.util.Locale.forLanguageTag("pt-BR"),"%.1f °C",t*.1))
+                        +"   │   "+(l>=0&&s>0?Math.round(l*100f/s)+"%":"—");
+            }
+        }catch(RuntimeException ignored){}
+        return "—";
+    }
     static void start(Context c, Intent intent) {
         Properties props = new Properties();
+        props.setProperty("battery", battery(c));
         props.setProperty("build", BUILD);
         props.setProperty("process", Application.getProcessName());
         props.setProperty("pid", Integer.toString(android.os.Process.myPid()));
@@ -85,6 +97,13 @@ final class SessionRecord {
 
     // Returning to the launcher can leave the primary process alive for hours.
     // A later Android kill of that process is not a crash during this game.
+    static void peak(Context c,int tenths) {
+        Properties p=read(c,false);
+        if(!Integer.toString(android.os.Process.myPid()).equals(p.getProperty("pid")))return;
+        p.setProperty("battery_peak",String.format(java.util.Locale.forLanguageTag("pt-BR"),"%.1f °C",tenths*.1));
+        save(c,p);
+    }
+
     static void finished(Context c) {
         Properties p = read(c, false);
         if (!Integer.toString(android.os.Process.myPid()).equals(p.getProperty("pid"))) return;
@@ -119,6 +138,8 @@ final class SessionRecord {
         out.append("Solicitado · ").append(p.getProperty("profile", "—")).append(" · ")
                 .append(p.getProperty("size", "—")).append(" · ")
                 .append(p.getProperty("video_mode_refresh_rate", "—")).append(" FPS");
+        if(p.containsKey("battery"))out.append("\nBateria ao iniciar · ").append(p.getProperty("battery"));
+        if(p.containsKey("battery_peak"))out.append("\nTemperatura máxima da bateria · ").append(p.getProperty("battery_peak"));
         if (p.containsKey("driver")) out.append("\nDriver selecionado · ").append(p.getProperty("driver"));
         if (p.containsKey("activity_finished")) return out.append("\nAtividade finalizada.").toString();
         if (Build.VERSION.SDK_INT >= 30) {

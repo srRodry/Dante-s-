@@ -8,7 +8,7 @@ import java.util.zip.ZipInputStream;
 
 /** Read only the known TU2 payload, never unpack archive paths. */
 final class TitleUpdate {
-    private static final int LENGTH = 2205696;
+    static final int LENGTH = 2205696;
     private static final String HASH = "f49c87b8d16ef0eed693c134458ccb2bd05481ef24f38b7c6d60d532163d2290";
 
     static void install(InputStream source, File destination) throws IOException {

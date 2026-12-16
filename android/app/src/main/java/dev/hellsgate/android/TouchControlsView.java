@@ -234,8 +234,8 @@ public class TouchControlsView extends View {
         // Toggle is always drawn, faintly.
         fill.setColor(0x30FFFFFF);
         canvas.drawRoundRect(toggleRect, 12, 12, fill);
-        text.setTextSize(toggleRect.height() * 0.45f);
-        canvas.drawText(visible ? "hide" : "pad", toggleRect.centerX(),
+        text.setTextSize(toggleRect.height() * 0.35f);
+        canvas.drawText(visible ? "ocultar" : "exibir", toggleRect.centerX(),
                 toggleRect.centerY() - (text.descent() + text.ascent()) / 2, text);
         if (!visible) return;
         for (Control c : controls) c.draw(canvas);

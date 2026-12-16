@@ -10,6 +10,17 @@ import org.libsdl.app.SDLActivity;
  * SDL_main, which runs the ReXGlue windowed app with the arguments below.
  */
 public class HellsGateActivity extends SDLActivity {
+    private boolean monitoring;
+    private int peak=Integer.MIN_VALUE;
+    private final android.content.BroadcastReceiver battery=new android.content.BroadcastReceiver(){
+        public void onReceive(android.content.Context c,Intent data){
+            int value=data.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);
+            if(value>peak){
+                peak=value;
+                SessionRecord.peak(c,value);
+            }
+        }
+    };
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         if (!GamePaths.isGameImported(this)) {
@@ -22,6 +33,10 @@ public class HellsGateActivity extends SDLActivity {
         App.markRuntimeStarted(this);
         SessionReport.rotate(this);
         SessionRecord.start(this, getIntent());
+        try {
+            registerReceiver(battery,new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            monitoring=true;
+        } catch(RuntimeException ignored) {}
         DiagLog.init(getApplicationContext());
         DiagLog.line("PIXEL test=" + SessionRecord.TEST_NUMBER + " host=" + android.app.Application.getProcessName()
                 + " pid=" + android.os.Process.myPid() + " stage=before_sdl");
@@ -69,6 +84,7 @@ public class HellsGateActivity extends SDLActivity {
         if (touchControls != null) touchControls.removeCallbacks(registerPad);
         super.onDestroy();
         TouchControlsView.resetRegistration();
+        if(monitoring)unregisterReceiver(battery);
         DiagLog.stopSession();
         if (isFinishing()) SessionRecord.finished(this);
         // Never exit the launcher's process. Only retire a dedicated game process.

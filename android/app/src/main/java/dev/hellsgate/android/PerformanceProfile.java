@@ -14,6 +14,19 @@ final class PerformanceProfile {
         new PerformanceProfile("Qualidade", NATIVE_SIZE, true, "-1", "SGSR"),
         new PerformanceProfile("Original", NATIVE_SIZE, false, "-1", "Bilinear")
     };
+    static final PerformanceProfile EDGE=new PerformanceProfile("Edge 30 Ultra",STABLE_SIZE,true,"2","SGSR");
+    static final PerformanceProfile EXP=new PerformanceProfile("Experimental",STABLE_SIZE,false,"-1","Bilinear");
+    static boolean quick(android.content.Context c,int index){
+        SharedPreferences p=GamePaths.prefs(c);
+        if(index==2){
+            java.io.File lib=GpuDriver.installed(c);
+            if(lib==null)return false;
+            String id=(lib.getName()+" "+GpuDriver.name(c)).toLowerCase(java.util.Locale.ROOT);
+            if(!id.contains("turnip")&&!id.contains("freedreno"))return false;
+        }
+        (index==0?EDGE:index==1?PRESETS[2]:EXP).apply(p,true);
+        return true;
+    }
     static final PerformanceProfile[] COMPARISON = comparisons(true);
     static final PerformanceProfile[] COMPARISON_60 = comparisons(false);
 
@@ -88,6 +101,8 @@ final class PerformanceProfile {
                 .putBoolean("lock_30fps", lock30).putString(workerKey(size), workers)
                 .putString("upscaler", filter).putBoolean("upstream_native_10", true);
         resetExperiments(e);
+        if(this==EDGE)e.putBoolean("system_driver",true);
+        if(this==EXP)e.putBoolean("system_driver",false).putBoolean("classic_render_passes",true);
         if (this != PRESETS[0]) e.putBoolean(displayKey(), false);
         if (cleanVideo) {
             // A controlled resolution change must not inherit aspect, debug or profiling overrides.
@@ -109,6 +124,11 @@ final class PerformanceProfile {
         String workers = valid(p.getString(workerKey(size), ""), WORKERS, size.equals(STABLE_SIZE) ? "2" : "-1");
         boolean lock30 = p.getBoolean("lock_30fps", !p.contains("render_size"));
         String filter = valid(p.getString("upscaler", ""), GamePaths.UPSCALER_OPTIONS, "Bilinear");
+        if(size.equals(STABLE_SIZE)&&!p.getBoolean("batch",false)&&!p.getBoolean("protection_shadow",false)){
+            if(lock30&&workers.equals("2")&&filter.equals("SGSR")&&p.getBoolean("system_driver",false)&&cleanOptions(p))return EDGE;
+            if(!lock30&&workers.equals("-1")&&filter.equals("Bilinear")&&!p.getBoolean("system_driver",false)
+                    &&p.getBoolean("classic_render_passes",false)&&p.contains("gpu_driver_library"))return EXP;
+        }
         if (!p.getBoolean("batch", false) && !(lock30 && p.getBoolean("vblank60", false))
                 && !p.getBoolean("classic_render_passes", false) && !p.getBoolean("protection_shadow", false)) {
             if (cleanOptions(p) && workers.equals("-1") && filter.equals("Bilinear")) {

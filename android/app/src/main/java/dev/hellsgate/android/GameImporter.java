@@ -87,7 +87,7 @@ final class GameImporter {
             throw new IOException("Escolha a pasta extraída com default.xex.");
         }
 
-        long total = measure(gameRootId);
+        long total = Math.addExact(measure(gameRootId),needsUpdate ? TitleUpdate.LENGTH : 0);
 
         File parent = destination.getParentFile();
         if (parent == null) {
@@ -97,8 +97,9 @@ final class GameImporter {
         File previous = new File(parent, destination.getName() + ".previous");
         DirectorySwap.recover(destination, previous);
         deleteRecursively(staging);
-        if (parent.getUsableSpace() > 0 && total > parent.getUsableSpace()) {
-            throw new IOException("Espaço insuficiente para copiar " + (total >> 20) + " MB");
+        long free = parent.getUsableSpace();
+        if (total > free) {
+            throw new IOException("Espaço insuficiente para copiar " + (total >> 20) + " MB. Disponível: " + (free >> 20) + " MB.");
         }
         if (!staging.mkdirs()) {
             throw new IOException("Falha ao criar " + staging);
@@ -108,6 +109,7 @@ final class GameImporter {
         try {
             if (needsUpdate) {
                 TitleUpdate.install(resolver.openInputStream(separate), new File(staging, "default.xexp"));
+                copied[0] = TitleUpdate.LENGTH;
             }
             copyDirectory(gameRootId, staging, total, copied, progress, cancelled);
             if (cancelled.get()) throw new IOException("Importação cancelada");
@@ -126,6 +128,8 @@ final class GameImporter {
         boolean exe = false, update = false;
         for (Entry child : children) {
             if (child.directory) continue;
+            if (child.size == 0 && ("default.xex".equalsIgnoreCase(child.name) || "default.xexp".equalsIgnoreCase(child.name)))
+                throw new IOException("Arquivo vazio na pasta selecionada. Verifique " + child.name);
             exe |= "default.xex".equalsIgnoreCase(child.name);
             update |= "default.xexp".equalsIgnoreCase(child.name);
         }

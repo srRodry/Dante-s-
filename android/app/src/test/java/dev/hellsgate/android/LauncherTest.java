@@ -222,15 +222,18 @@ public class LauncherTest {
     }
 
     @Test public void navigationAndDocumentPicker() {
+        settings.edit().putBoolean("motion",false).apply();
         LauncherActivity a = Robolectric.buildActivity(LauncherActivity.class).setup().get();
         View root = a.findViewById(android.R.id.content);
-        find(root, "Importar jogo").performClick();
+        ((View)find(root,"Importar jogo").getParent().getParent()).performClick();
+        find(root,"Importar pasta").performClick();
         assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, shadowOf(a).getNextStartedActivity().getAction());
-        find(root, "Desempenho").performClick();
+        a.onBackPressed();
+        ((View)find(root,"Configurações").getParent().getParent()).performClick();
         ((View) find(root, "Qualidade").getParent()).performClick();
         assertSame(PerformanceProfile.PRESETS[2], PerformanceProfile.read(settings));
-        find(root, "Arquivos").performClick();
-        assertNotNull(find(root, "Exportar saves"));
+        a.onBackPressed(); ((View)find(root,"Saves").getParent().getParent()).performClick();
+        assertNotNull(find(root, "Exportar saves"));a.onBackPressed();
         find(root, "Diagnóstico").performClick();
         find(root, "Exportar diagnóstico ZIP").performClick();
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, shadowOf(a).getNextStartedActivity().getAction());
@@ -246,9 +249,10 @@ public class LauncherTest {
         assertFalse(GamePaths.isGameImported(context));
         Files.write(new File(game, "default.xexp").toPath(), new byte[]{2});
         makePair(game);
+        settings.edit().putBoolean("motion",false).apply();
         LauncherActivity a = Robolectric.buildActivity(LauncherActivity.class).setup().get();
         View root = a.findViewById(android.R.id.content);
-        assertNotNull(find(root, "Vídeo"));
+        assertNotNull(find(root, "Configurações"));
         find(root, "▶   Jogar").performClick();
         Intent intent = shadowOf(a).getNextStartedActivity();
         assertEquals(HellsGateActivity.class.getName(), intent.getComponent().getClassName());
@@ -522,9 +526,11 @@ public class LauncherTest {
     }
 
     @Test public void launchButtonsKeepRequestedResolutionAfterRestart() {
+        settings.edit().putBoolean("motion",false).apply();
         LauncherActivity a = Robolectric.buildActivity(LauncherActivity.class).setup().get();
         View root = a.findViewById(android.R.id.content);
-        find(root, "Desempenho").performClick();
+        ((View)find(root,"Configurações").getParent().getParent()).performClick();
+        ((View)find(root,"Ira").getParent().getParent()).performClick();
         for (String size : new String[]{"1120x630", "1280x720", "960x540", "1280x720"}) {
             assertTrue(find(root, size.split("x")[1] + "p").performClick());
             PerformanceProfile.initialize(settings);
@@ -606,6 +612,7 @@ public class LauncherTest {
 
     @Test public void homeReferenceButtonUsesSameBootChecks() throws Exception {
         makePair(GamePaths.game(context));
+        settings.edit().putBoolean("motion",false).apply();
         LauncherActivity a = Robolectric.buildActivity(LauncherActivity.class).setup().get();
         View root = a.findViewById(android.R.id.content);
         assertTrue(find(root, "Testar padrão oficial   ›").performClick());
@@ -685,6 +692,7 @@ public class LauncherTest {
         assertFalse(SessionRecord.pointer(context, false).getBaseFile().exists());
         assertTrue(SessionReport.read(context, true).contains("29.8 FPS"));
         assertFalse(SessionReport.read(context).contains("29.8 FPS"));
+        settings.edit().putBoolean("motion",false).apply();
         LauncherActivity a = Robolectric.buildActivity(LauncherActivity.class).setup().get();
         View root = a.findViewById(android.R.id.content);
         find(root, "Diagnóstico").performClick();
@@ -836,5 +844,52 @@ public class LauncherTest {
         assertFalse(GameLaunch.intent(context, true).getBooleanExtra("seed_cache", true));
         settings.edit().putBoolean("seed_cache", false).apply();
         assertFalse(GameLaunch.intent(context).getBooleanExtra("seed_cache", true));
+    }
+
+    @Test public void quickProfilesRequireTurnipAndPreserveHD() throws Exception {
+        PerformanceProfile.PRESETS[3].apply(settings);
+        assertFalse(PerformanceProfile.quick(context,2));
+        assertSame(PerformanceProfile.PRESETS[3], PerformanceProfile.read(settings));
+        File lib=new File(context.getFilesDir(),"gpu_driver/libvulkan_freedreno.so");
+        lib.getParentFile().mkdirs();Files.write(lib.toPath(),new byte[]{1});
+        settings.edit().putString("gpu_driver_name","Turnip").putString("gpu_driver_library",lib.getName()).apply();
+        assertTrue(PerformanceProfile.quick(context,0));
+        assertNull(GpuDriver.library(context));
+        assertSame(PerformanceProfile.EDGE,PerformanceProfile.read(settings));
+        assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--present_effect=sgsr"));
+        assertTrue(PerformanceProfile.quick(context,2));
+        assertEquals(lib,GpuDriver.library(context));
+        assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--vulkan_dynamic_rendering=false"));
+        assertTrue(PerformanceProfile.quick(context,1));
+        assertResolution(Arrays.asList(GameLaunch.arguments(context)),"1280x720");
+        assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--vulkan_dynamic_rendering=true"));
+    }
+
+    @Test public void errorsDoNotIncludeMenuExit(){
+        assertNull(LauncherActivity.failure("Partida encerrada pelo menu. Android · EXIT_SELF"));
+        assertEquals("Falha nativa",LauncherActivity.failure("Android · NATIVE_CRASH"));
+    }
+    @Test public void controllerOpensSettingsAndReturnsHome(){
+        settings.edit().putBoolean("motion",false).apply();
+        LauncherActivity a=Robolectric.buildActivity(LauncherActivity.class).setup().get();
+        View root=a.findViewById(android.R.id.content);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        View card=(View)find(root,"Configurações").getParent().getParent();
+        assertTrue(card.requestFocusFromTouch());
+        assertSame(card,root.findFocus());
+        a.dispatchKeyEvent(new android.view.KeyEvent(0,96));
+        assertNotNull(find(root,"Limbo"));
+        a.dispatchKeyEvent(new android.view.KeyEvent(0,97));
+        assertNotNull(find(root,"▶   Jogar"));
+    }
+
+    @Test public void skipOpeningDoesNotStartGame(){
+        LauncherActivity a=Robolectric.buildActivity(LauncherActivity.class).setup().get();
+        a.gate.transition(null);
+        android.view.MotionEvent touch=android.view.MotionEvent.obtain(0,0,0,15,15,0);
+        a.gate.dispatchTouchEvent(touch);
+        touch.recycle();
+        assertNull(a.gate.anim);
+        assertNull(shadowOf(a).getNextStartedActivity());
     }
 }
