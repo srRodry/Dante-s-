@@ -39,7 +39,7 @@ final class InfernalBackdrop extends View {
             dst.set((w-bw)/2,(h-bh)/2,(w+bw)/2,(h+bh)/2);
             c.drawBitmap(picture,null,dst,p);
         }
-        c.drawColor(page==8?0xda200b09:0xd4100b09);
+        c.drawColor(page==8?0xcb200b09:0xb8100b09);
         if(active){
             particles.draw(c,w,h,0,38,.62f);
             float f=1-(SystemClock.uptimeMillis()-flareAt)/280f;

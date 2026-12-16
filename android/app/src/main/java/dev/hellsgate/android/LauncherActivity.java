@@ -80,6 +80,7 @@ public class LauncherActivity extends Activity {
     private void syncAtmosphere(){
         boolean active=resumed&&hasWindowFocus()&&!starting&&task==0;
         if(atmosphere!=null)atmosphere.running(active);
+        if(gate!=null)gate.running(active);
         if(ambient!=null)ambient.running(active&&prefs.getBoolean("ambient_sound",true));
     }
     protected void onSaveInstanceState(Bundle b){
@@ -141,7 +142,7 @@ public class LauncherActivity extends Activity {
         frame.addView(atmosphere,new FrameLayout.LayoutParams(FULL,FULL));
         String[] titles={"","Configurações","Importar jogo","Diagnóstico","Driver GPU","Saves","Limbo · Vídeo","Ira · Desempenho","Heresia · Experimental"};
         LinearLayout panel=column();
-        panel.setBackgroundColor(0x40110c09);
+        panel.setBackgroundColor(0x30110c09);
         int margin=dp(24);
         LinearLayout head=row();
         head.setPadding(margin,0,margin,0);
@@ -525,6 +526,7 @@ public class LauncherActivity extends Activity {
 
     private void begin(int request, Uri uri, Uri update) {
         task = request;
+        syncAtmosphere();
         cancelled.set(false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         modal.removeAllViews();
@@ -581,6 +583,7 @@ public class LauncherActivity extends Activity {
                     task = 0;
                     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                     modal.setVisibility(View.GONE);
+                    syncAtmosphere();
                     if (cancelled.get()) return;
                     new AlertDialog.Builder(this).setTitle("Adicionar atualização TU2")
                             .setMessage("Encontrei default.xex. Selecione default.xexp ou o ZIP portátil 0.8.8-beta do Hell’s Gate. Não precisa descompactar o ZIP.")

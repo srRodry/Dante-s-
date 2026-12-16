@@ -883,6 +883,31 @@ public class LauncherTest {
         assertNotNull(find(root,"▶   Jogar"));
     }
 
+    @Test public void atmosphericSettingsRemainOptional(){
+        settings.edit().putBoolean("motion",false).putBoolean("ambient_sound",false).apply();
+        LauncherActivity a=Robolectric.buildActivity(LauncherActivity.class).setup().get();
+        a.show(1);
+        View root=a.findViewById(android.R.id.content);
+        android.widget.Switch sound=(android.widget.Switch)find(root,"Ambiência sonora do launcher");
+        android.widget.Switch icons=(android.widget.Switch)find(root,"Ícones de ações nos controles");
+        assertNotNull(sound);assertFalse(sound.isChecked());
+        assertNotNull(icons);assertTrue(icons.isChecked());
+        icons.setChecked(false);
+        assertFalse(settings.getBoolean("touch_action_icons",true));
+        a.show(4);a.show(1);
+        assertFalse(((android.widget.Switch)find(root,"Ícones de ações nos controles")).isChecked());
+    }
+    @Test public void ambienceHasBoundedPcmAndQuietLoopEdges(){
+        short[] data=InfernalAudio.generate();
+        assertEquals(128000,data.length);
+        assertEquals(0,data[0]);
+        assertEquals(0,data[data.length-1]);
+        int peak=0;
+        for(short s:data)peak=Math.max(peak,Math.abs((int)s));
+        assertTrue(peak>100);
+        assertTrue(peak<32767);
+    }
+
     @Test public void skipOpeningDoesNotStartGame(){
         LauncherActivity a=Robolectric.buildActivity(LauncherActivity.class).setup().get();
         a.gate.transition(null);

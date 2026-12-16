@@ -48,13 +48,13 @@ final class InfernalAudio {
             track=new AudioTrack.Builder().setAudioAttributes(attributes)
               .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
               .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.length*2).build();
-            if(track.getState()!=AudioTrack.STATE_INITIALIZED||track.write(pcm,0,pcm.length)!=pcm.length||track.setLoopPoints(0,pcm.length,-1)!=AudioTrack.SUCCESS){releaseTrack();return;}
+            if(track.getState()==AudioTrack.STATE_UNINITIALIZED||track.write(pcm,0,pcm.length)!=pcm.length||track.getState()!=AudioTrack.STATE_INITIALIZED||track.setLoopPoints(0,pcm.length,-1)!=AudioTrack.SUCCESS){releaseTrack();return;}
             track.setVolume(.24f);track.play();
         }catch(RuntimeException ex){releaseTrack();}
     }
     private void releaseTrack(){if(track!=null){try{track.stop();}catch(RuntimeException ignored){}track.release();track=null;}}
     void close(){running(false);closed=true;pcm=null;}
-    private static short[] generate(){
+    static short[] generate(){
         short[] data=new short[RATE*SECONDS];java.util.Random rng=new java.util.Random(9182);
         double low=0,previous=0;
         for(int i=0;i<data.length;i++){
