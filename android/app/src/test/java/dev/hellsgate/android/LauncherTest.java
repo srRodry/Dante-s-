@@ -266,10 +266,29 @@ public class LauncherTest {
         assertThrows(IOException.class, () -> GameImporter.importTree(context, tree, game, progress, cancel));
         cancel.set(false);
         provider.update = false;
-        assertThrows(IOException.class, () -> GameImporter.importTree(context, tree, game, progress, cancel));
+        assertThrows(GameImporter.MissingUpdate.class, () -> GameImporter.importTree(context, tree, game, progress, cancel));
+        File invalid = new File(provider.root, "bad.xexp");
+        Files.write(invalid.toPath(), new byte[]{1,2,3});
+        assertThrows(IOException.class, () -> GameImporter.importTree(context, tree, game, progress, cancel, Uri.fromFile(invalid)));
+        assertTrue(marker.exists());
         provider.update = true;
         provider.shortRead = true;
         assertThrows(IOException.class, () -> GameImporter.importTree(context, tree, game, progress, cancel));
         assertTrue(marker.exists());
+    }
+
+    @Test public void separatePortableUpdateWhenFixtureAvailable() throws Exception {
+        String source = System.getenv("PIXEL_TU_ZIP");
+        org.junit.Assume.assumeTrue(source != null);
+        Documents provider = Robolectric.setupContentProvider(Documents.class, "pixel.test");
+        provider.root = context.getCacheDir();
+        provider.update = false;
+        Files.write(new File(provider.root, "exe").toPath(), new byte[]{42});
+        File game = GamePaths.game(context);
+        Uri tree = DocumentsContract.buildTreeDocumentUri("pixel.test", "game");
+        GameImporter.importTree(context, tree, game, (done,total,name) -> {}, new AtomicBoolean(),
+                Uri.fromFile(new File(source)));
+        assertTrue(GamePaths.hasBootFiles(game));
+        assertEquals(2205696L, new File(game, "default.xexp").length());
     }
 }

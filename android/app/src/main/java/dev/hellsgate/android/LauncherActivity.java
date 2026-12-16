@@ -33,7 +33,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Pixel Code launcher. Runs in landscape and does not load the game libraries. */
 public class LauncherActivity extends Activity {
-    private static final int GAME = 1, RESTORE = 2, BACKUP = 3, DRIVER = 4, REPORT = 5;
+    private static final int GAME = 1, RESTORE = 2, BACKUP = 3, DRIVER = 4, REPORT = 5, UPDATE = 6;
+    private Uri pendingTree;
     private static final int BG = 0xff0e0e13, CARD = 0xff1b191e, LINE = 0xff393338;
     private static final int INK = 0xfffff2df, MUTED = 0xffc4b5ac, GOLD = 0xffffab63;
     private static final int FULL = -1, WRAP = -2;
@@ -50,6 +51,7 @@ public class LauncherActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) pendingTree = state.getParcelable("pendingTree");
         density = getResources().getDisplayMetrics().density;
         prefs = GamePaths.prefs(this);
         PerformanceProfile.initialize(prefs);
@@ -112,6 +114,7 @@ public class LauncherActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putInt("page", page);
+        out.putParcelable("pendingTree", pendingTree);
         super.onSaveInstanceState(out);
     }
 
@@ -355,7 +358,7 @@ public class LauncherActivity extends Activity {
             i = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
                     .addCategory(Intent.CATEGORY_OPENABLE)
                     .putExtra(Intent.EXTRA_TITLE, "HellsGate-Pixel-" + System.currentTimeMillis() + ".zip");
-        } else if (request == DRIVER) {
+        } else if (request == DRIVER || request == UPDATE) {
             i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
         } else i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         startActivityForResult(i, request);
@@ -365,6 +368,12 @@ public class LauncherActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null || task != 0) return;
         Uri uri = data.getData();
+        if (request == UPDATE) {
+            Uri tree = pendingTree;
+            pendingTree = null;
+            if (tree != null) begin(GAME, tree, uri);
+            return;
+        }
         if (request == GAME && GamePaths.isGameImported(this)) {
             new AlertDialog.Builder(this).setTitle("Substituir os arquivos do jogo?")
                     .setMessage("Os saves serão mantidos. A cópia atual será substituída se a importação terminar.")
@@ -374,6 +383,10 @@ public class LauncherActivity extends Activity {
     }
 
     private void begin(int request, Uri uri) {
+        begin(request, uri, null);
+    }
+
+    private void begin(int request, Uri uri, Uri update) {
         task = request;
         cancelled.set(false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -407,7 +420,7 @@ public class LauncherActivity extends Activity {
                                         progress.setProgress((int) (done * 1000 / total));
                                     }
                                     working.setText(file + "\n" + (done >> 20) + " / " + (total >> 20) + " MB");
-                                }), cancelled);
+                                }), cancelled, update);
                         message = "Jogo importado.";
                         break;
                     case RESTORE: message = SaveTransfer.importSaves(this, uri); break;
@@ -417,6 +430,18 @@ public class LauncherActivity extends Activity {
                     default: throw new IllegalArgumentException("Operação desconhecida.");
                 }
                 runOnUiThread(() -> finishTask(message, true));
+            } catch (GameImporter.MissingUpdate missing) {
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    task = 0;
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    modal.setVisibility(View.GONE);
+                    if (cancelled.get()) return;
+                    new AlertDialog.Builder(this).setTitle("Adicionar atualização TU2")
+                            .setMessage("Encontrei default.xex. Selecione default.xexp ou o ZIP portátil 0.8.8-beta do Hell’s Gate. Não precisa descompactar o ZIP.")
+                            .setPositiveButton("Selecionar TU2", (d, i) -> { pendingTree = uri; pick(UPDATE); })
+                            .setNegativeButton("Cancelar", null).show();
+                });
             } catch (Exception e) {
                 runOnUiThread(() -> finishTask(e.getMessage() != null ? e.getMessage() : e.toString(), false));
             }

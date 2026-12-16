@@ -54,6 +54,11 @@ final class GameImporter {
     private long lastUpdate;
     private AtomicBoolean cancel;
     private boolean foundExecutable;
+    private Uri separate;
+    private boolean needsUpdate;
+    static final class MissingUpdate extends IOException {
+        MissingUpdate() { super("O jogo precisa da atualização TU2."); }
+    }
 
     private GameImporter(Context context, Uri treeUri) {
         this.resolver = context.getContentResolver();
@@ -62,7 +67,14 @@ final class GameImporter {
 
     static void importTree(Context context, Uri treeUri, File destination, Progress progress,
                            AtomicBoolean cancelled) throws IOException {
-        new GameImporter(context, treeUri).run(destination, progress, cancelled);
+        importTree(context, treeUri, destination, progress, cancelled, null);
+    }
+
+    static void importTree(Context context, Uri treeUri, File destination, Progress progress,
+                           AtomicBoolean cancelled, Uri update) throws IOException {
+        GameImporter importer = new GameImporter(context, treeUri);
+        importer.separate = update;
+        importer.run(destination, progress, cancelled);
     }
 
     private void run(File destination, Progress progress, AtomicBoolean cancelled)
@@ -71,9 +83,8 @@ final class GameImporter {
         String rootId = DocumentsContract.getTreeDocumentId(treeUri);
         String gameRootId = findGameRoot(rootId, 0);
         if (gameRootId == null) {
-            throw new IOException(foundExecutable
-                    ? "Falta default.xexp (TU2) junto de default.xex."
-                    : "Escolha a pasta extraída com default.xex e default.xexp (TU2).");
+            if (foundExecutable) throw new MissingUpdate();
+            throw new IOException("Escolha a pasta extraída com default.xex.");
         }
 
         long total = measure(gameRootId);
@@ -95,6 +106,9 @@ final class GameImporter {
 
         long[] copied = {0};
         try {
+            if (needsUpdate) {
+                TitleUpdate.install(resolver.openInputStream(separate), new File(staging, "default.xexp"));
+            }
             copyDirectory(gameRootId, staging, total, copied, progress, cancelled);
             if (cancelled.get()) throw new IOException("Importação cancelada");
             if (!GamePaths.hasBootFiles(staging)) throw new IOException("Arquivos de inicialização incompletos");
@@ -116,7 +130,10 @@ final class GameImporter {
             update |= "default.xexp".equalsIgnoreCase(child.name);
         }
         foundExecutable |= exe;
-        if (exe && update) return directoryId;
+        if (exe && (update || separate != null)) {
+            needsUpdate = !update;
+            return directoryId;
+        }
         if (depth >= MAX_SEARCH_DEPTH) {
             return null;
         }
