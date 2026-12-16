@@ -1,0 +1,3 @@
+# Test 17 — stable home backdrop
+
+The Test 14 flame loop modified the shared Paint alpha at the end of each frame. The following onDraw reused that Paint for the entire landscape bitmap, causing background brightness to follow the last flame's alpha. Separate bitmap paints isolate the fixed-opaque landscape and the door transition from the animated title/button. Reuse destination/source rectangles. A native-graphics Robolectric regression test compares the actual backdrop pixels with foreground alpha 255 and 4. The Test 16 ambience and Test 15 audio diagnostics remain unchanged; no native runtime changes. Hardware verification is still required.

@@ -11,6 +11,12 @@ final class EmberScene extends FrameLayout implements SensorEventListener {
     final LauncherActivity a;
     final Bitmap landscape, doors;
     final Paint p=new Paint(3);
+    // Never reuse a paint with animated alpha for full-screen bitmaps.
+    private final Paint backdropPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    private final Paint doorPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    private final Rect backdropBounds=new Rect();
+    private final Rect doorSource=new Rect();
+    private final RectF doorTarget=new RectF();
     final Path rim=new Path();
     final InfernalParticles particles=new InfernalParticles();
     final SensorManager sm;
@@ -88,7 +94,7 @@ final class EmberScene extends FrameLayout implements SensorEventListener {
     }
     protected void onDraw(Canvas c){
         int w=getWidth(),h=getHeight();
-        if(landscape!=null)c.drawBitmap(landscape,null,new Rect(0,0,w,h),p);
+        drawBackdrop(c,w,h);
         if(launching)return;
         c.save();c.scale(w/1800f,h/810f);
         p.setTextAlign(Paint.Align.CENTER);p.setTypeface(a.titleFont);
@@ -102,7 +108,7 @@ final class EmberScene extends FrameLayout implements SensorEventListener {
         p.setLetterSpacing(0);p.setTypeface(null);p.setTextAlign(Paint.Align.LEFT);
         p.setTextSize(22);p.setColor(0xffffdeb2);p.setLetterSpacing(.17f);
         c.drawText("PIXEL CODE",104,57,p);
-        p.setLetterSpacing(.09f);p.setTextSize(16);c.drawText("ANDROID  ·  TESTE 16",104,87,p);
+        p.setLetterSpacing(.09f);p.setTextSize(16);c.drawText("ANDROID  ·  TESTE 17",104,87,p);
         p.setLetterSpacing(0);
         int[] mark={30,17,21,17,30,16};
         p.setColor(0xffeab066);
@@ -132,6 +138,12 @@ final class EmberScene extends FrameLayout implements SensorEventListener {
         }
         c.restore();
     }
+    void drawBackdrop(Canvas c,int w,int h){
+        if(landscape==null)return;
+        backdropPaint.setAlpha(255);
+        backdropBounds.set(0,0,w,h);
+        c.drawBitmap(landscape,null,backdropBounds,backdropPaint);
+    }
     void title(Canvas c,String s,int y,int size,int width){
         p.setTextSize(size);p.setTextScaleX(width/p.measureText(s));
         p.setColor(Color.WHITE);p.setShader(new LinearGradient(0,y-size*.7f,0,y,new int[]{0xffffdda2,0xffc47e3f,0xffffd48d,0xffc9782f},null,Shader.TileMode.CLAMP));
@@ -145,13 +157,15 @@ final class EmberScene extends FrameLayout implements SensorEventListener {
         if(progress<1){particles.draw(c,w,h,0,42,.8f);}
         if(progress<1&&doors!=null){
             float d=w*.5f*progress;
-            p.setAlpha(launching?(int)(255*Math.min(1,progress*6)):255);
+            doorPaint.setAlpha(launching?(int)(255*Math.min(1,progress*6)):255);
             for(int i=0;i<2;i++){
                 int m=doors.getWidth()/2;
                 float x=i==0?-d:w*.5f+d;
-                c.drawBitmap(doors,new Rect(i*m,0,(i+1)*m,doors.getHeight()),new RectF(x,0,x+w*.5f,h),p);
+                doorSource.set(i*m,0,(i+1)*m,doors.getHeight());
+                doorTarget.set(x,0,x+w*.5f,h);
+                c.drawBitmap(doors,doorSource,doorTarget,doorPaint);
             }
-            p.setAlpha(255);
+            doorPaint.setAlpha(255);
         }
         if(!active||launching)return;
         particles.draw(c,w,h,tilt,64,1f);

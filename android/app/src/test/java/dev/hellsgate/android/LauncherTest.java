@@ -925,6 +925,25 @@ public class LauncherTest {
         assertEquals("auto",GameLaunch.intent(context).getStringExtra("audio_backend"));
         assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--audio_maxqframes=32"));
     }
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void homeBackdropIgnoresAnimatedForegroundAlpha(){
+        settings.edit().putBoolean("motion",false).putBoolean("ambient_sound_v15",false).apply();
+        LauncherActivity a=Robolectric.buildActivity(LauncherActivity.class).setup().get();
+        EmberScene scene=a.gate;
+        assertNotNull(scene.landscape);
+        android.graphics.Bitmap bright=android.graphics.Bitmap.createBitmap(180,81,android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Bitmap after=android.graphics.Bitmap.createBitmap(180,81,android.graphics.Bitmap.Config.ARGB_8888);
+        scene.p.setAlpha(255);
+        scene.drawBackdrop(new android.graphics.Canvas(bright),180,81);
+        // Simulate the last nearly transparent flame from the previous frame.
+        scene.p.setColor(0x04ff550c);
+        scene.drawBackdrop(new android.graphics.Canvas(after),180,81);
+        assertTrue(bright.sameAs(after));
+        assertEquals(255,android.graphics.Color.alpha(after.getPixel(100,45)));
+        bright.recycle();after.recycle();
+    }
+
     @Test public void skipOpeningDoesNotStartGame(){
         LauncherActivity a=Robolectric.buildActivity(LauncherActivity.class).setup().get();
         a.gate.transition(null);
