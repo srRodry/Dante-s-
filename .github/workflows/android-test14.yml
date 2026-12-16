@@ -62,9 +62,22 @@ jobs:
           if [[ -z "$PIXEL_TEST_KEY_B64" ]]; then
             mv out/pixel-test/HellsGate-Pixel-0.8.8-test14-arm64.apk out/pixel-test/HellsGate-Pixel-0.8.8-test14-clean-install-only.apk
           fi
+      - name: Upload compiled APK for development testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: hellsgate-test14-build-only
+          path: |
+            out/pixel-test/*.apk
+            out/pixel-test/certificate.txt
+          if-no-files-found: error
+      - name: Remove unused external Gradle wrapper
+        run: |
+          # SDL contributes Java sources only. Never execute its wrapper.
+          rm -f thirdparty/rexglue-sdk/thirdparty/sdl3/android-project/gradle/wrapper/gradle-wrapper.jar
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
+          validate-wrappers: true
       - name: Launcher regression tests
         run: gradle -p android testDebugUnitTest --no-daemon
       - name: ARM64 resolution regression
