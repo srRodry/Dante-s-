@@ -403,8 +403,8 @@ public class LauncherActivity extends Activity {
     }
 
     private void updateDriverLabel() {
-        driverLabel.setText(Driver de GPU: " + GpuDriver.describe(this)
-                + \n(Turnip é o driver aberto da Mesa para Adreno: importe o .zip para testar. "
+        driverLabel.setText("Driver de GPU: " + GpuDriver.describe(this)
+                + "\n(Turnip é o driver aberto da Mesa para Adreno: importe o .zip para testar. "
                 + "Se o jogo não abrir ou desenhar errado, toque em Usar driver do sistema.)");
     }
 
@@ -427,10 +427,10 @@ public class LauncherActivity extends Activity {
                 try {
                     msg = GpuDriver.importFrom(this, file);
                 } catch (Exception e) {
-                    msg = Falha ao importar driver: "
+                    msg = "Falha ao importar driver: "
                             + (e.getMessage() != null ? e.getMessage() : e.toString());
                 }
-                DiagLog.line(Driver de GPU: " + msg);
+                DiagLog.line("GPU driver: " + msg);
                 final String m = msg;
                 ui.post(() -> {
                     status.setText(m);
