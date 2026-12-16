@@ -254,6 +254,30 @@ public class LauncherActivity extends Activity {
         startActivity(GameLaunch.intent(this, reference));
     }
 
+    private void comparisonRow(LinearLayout body, PerformanceProfile profile, PerformanceProfile[] choices) {
+        LinearLayout row = row();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        boolean compact = getResources().getConfiguration().screenWidthDp < 680;
+        row.addView(text(choices[0].fps() + " FPS", compact ? 12 : 14, MUTED, true), dp(compact ? 54 : 76), WRAP);
+        for (PerformanceProfile candidate : choices) {
+            if (row.getChildCount() > 1) row.addView(new View(this), dp(compact ? 4 : 8), 1);
+            String label = candidate.size.substring(candidate.size.indexOf('x') + 1) + "p";
+            boolean selected = candidate == profile && PerformanceProfile.cleanOptions(prefs);
+            TextView button = action(label, selected, v -> {
+                candidate.applyComparison(prefs);
+                show(1);
+            });
+            button.setContentDescription("Comparar " + label + " a " + candidate.fps() + " FPS");
+            button.setSelected(selected);
+            if (compact) {
+                button.setTextSize(13);
+                button.setPadding(dp(2), 0, dp(2), 0);
+            }
+            row.addView(button, new LinearLayout.LayoutParams(0, FULL, 1));
+        }
+        body.addView(row, FULL, dp(48));
+    }
+
     private void performance(LinearLayout body) {
         PerformanceProfile profile = PerformanceProfile.read(prefs);
         section(body, "Perfil de execução · " + profile.title + " · " + profile.summary());
@@ -276,18 +300,11 @@ public class LauncherActivity extends Activity {
         }
         body.addView(presets);
         hint(body, "Original usa 720p nativo, proporção automática e o driver selecionado. Desliga o contador, a análise avançada e o TU_DEBUG.");
-        section(body, "Comparar resolução · 30 FPS");
-        LinearLayout sizes = row();
-        for (PerformanceProfile candidate : PerformanceProfile.COMPARISON) {
-            if (sizes.getChildCount() > 0) sizes.addView(new View(this), dp(8), 1);
-            String label = candidate.size.substring(candidate.size.indexOf('x') + 1) + "p";
-            sizes.addView(action(label, candidate == profile, v -> {
-                candidate.apply(prefs);
-                show(1);
-            }), new LinearLayout.LayoutParams(0, FULL, 1));
-        }
-        body.addView(sizes, FULL, dp(49));
-        hint(body, "Bilinear e compilação automática nos três modos. Em 720p, o jogo usa a resolução nativa.");
+        section(body, "Comparar resoluções");
+        comparisonRow(body, profile, PerformanceProfile.COMPARISON);
+        gap(body, 7);
+        comparisonRow(body, profile, PerformanceProfile.COMPARISON_60);
+        hint(body, "Usa os ajustes do perfil Original e mantém o driver. A escolha define a resolução e a meta de FPS.");
         section(body, "Imagem e processamento");
         choice(body, "Resolução interna", "render_size", PerformanceProfile.SIZES,
                 new String[]{"640 × 360","800 × 450","960 × 540","1120 × 630","1280 × 720"}, profile.size);
@@ -304,6 +321,8 @@ public class LauncherActivity extends Activity {
                 new String[]{"Automático","1","2","3","4"}, profile.workers);
         toggle(body, "Contador de FPS no jogo", "show_fps");
         if (profile.lock30) toggle(body, "Preferir tela a 60 Hz ao limitar a 30 FPS", profile.displayKey());
+        toggle(body, "Reaproveitar cache Vulkan na primeira execução", "seed_cache");
+        hint(body, "Ao reduzir a resolução ou testar outro modo abaixo de 720p, pode copiar o cache do mesmo driver após uma saída pelo menu. Mantém o cache de cada modo separado.");
         section(body, "Driver Vulkan");
         hint(body, "Selecionado para a próxima execução · " + GpuDriver.describe(this));
         LinearLayout drivers = row();
@@ -349,7 +368,7 @@ public class LauncherActivity extends Activity {
         body.addView(saves);
         gap(body, 20);
         section(body, "Hell’s Gate   /   Pixel Code");
-        hint(body, "0.8.8 Pixel 11   ·   ARM64   ·   ReXGlue / Xenos Vulkan\nProjeto original de florinp93. Adaptação Android da Pixel Code.");
+        hint(body, "0.8.8 Pixel " + SessionRecord.TEST_NUMBER + "   ·   ARM64   ·   ReXGlue / Xenos Vulkan\nProjeto original de florinp93. Adaptação Android da Pixel Code.");
     }
 
     private void diagnostics(LinearLayout body) {
@@ -531,7 +550,7 @@ public class LauncherActivity extends Activity {
 
     private void toggle(LinearLayout parent, String title, String key) {
         Switch control = new Switch(this);
-        control.setChecked(prefs.getBoolean(key, key.equals("prefer60")));
+        control.setChecked(prefs.getBoolean(key, key.equals("prefer60") || key.equals("seed_cache")));
         control.setText(title);
         control.setTextSize(15);
         control.setTextColor(INK);

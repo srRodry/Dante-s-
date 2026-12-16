@@ -175,7 +175,7 @@ public class LauncherTest {
         for (String arg : GameLaunch.arguments(context)) assertFalse(arg.contains("vulkan_custom_driver"));
         GpuDriver.useSystem(context, false);
         assertEquals(driver, GpuDriver.library(context));
-        PerformanceProfile.COMPARISON[2].apply(settings);
+        PerformanceProfile.COMPARISON[4].apply(settings);
         settings.edit().putString("pipeline_1280x720","sysmem").apply();
         assertTrue(Arrays.asList(GameLaunch.arguments(context)).contains("--vulkan_custom_driver_tu_debug=example"));
         PerformanceProfile.PRESETS[3].apply(settings);
@@ -435,7 +435,7 @@ public class LauncherTest {
                 if (a.startsWith("--cache_root=")) paths.add(a);
             }
         }
-        assertEquals(3, paths.size());
+        assertEquals(5, paths.size());
         settings.edit().putBoolean("classic_render_passes", true).apply();
         List<String> args = Arrays.asList(GameLaunch.arguments(context));
         assertResolution(args, "1280x720");
@@ -569,7 +569,7 @@ public class LauncherTest {
     }
 
     @Test public void referenceLaunchLeavesSavedProfileAndSelectedDriverIntact() throws Exception {
-        PerformanceProfile.COMPARISON[1].apply(settings);
+        PerformanceProfile.COMPARISON[3].apply(settings);
         File driver = new File(context.getFilesDir(), "gpu_driver/libvulkan_freedreno.so");
         driver.getParentFile().mkdirs();
         Files.write(driver.toPath(), new byte[]{1});
@@ -651,7 +651,7 @@ public class LauncherTest {
         SessionRecord.start(context, GameLaunch.intent(context, true));
         Files.write(sdk.toPath(), ("VK_ERROR_DEVICE_LOST\n" + SAMPLE).getBytes(StandardCharsets.UTF_8));
         SessionReport.rotate(context);
-        PerformanceProfile.COMPARISON[1].apply(settings);
+        PerformanceProfile.COMPARISON[3].apply(settings);
         SessionRecord.start(context, GameLaunch.intent(context));
         assertTrue(SessionRecord.hasPrevious(context));
         assertTrue(SessionReport.read(context).contains("1120x630"));
@@ -691,5 +691,150 @@ public class LauncherTest {
         find(root, "Exportar partida anterior").performClick();
         Intent pick = shadowOf(a).getNextStartedActivity();
         assertTrue(pick.getStringExtra(Intent.EXTRA_TITLE).contains("anterior-"));
+    }
+
+    @Test public void allTenComparisonsCarryOnlyTheChosenResolutionAndVideoRate() {
+        PerformanceProfile.PRESETS[3].apply(settings);
+        List<String> stock = new java.util.ArrayList<>(Arrays.asList(GameLaunch.arguments(context)));
+        stock.removeIf(a -> a.startsWith("--cache_root=") || a.startsWith("--video_mode_refresh_rate="));
+        HashSet<String> modes = new HashSet<>();
+        for (PerformanceProfile[] row : new PerformanceProfile[][] {
+                PerformanceProfile.COMPARISON, PerformanceProfile.COMPARISON_60}) {
+            for (PerformanceProfile preset : row) {
+                settings.edit().putBoolean("protection_shadow", true).putBoolean("classic_render_passes", true)
+                        .putString("tu_debug", "sysmem").putString("aspect", "21:9").putBoolean("batch", true)
+                        .putBoolean("show_fps", true).putString("sgsr_sharpness", "Sharp")
+                        .putBoolean("profiler", true).putBoolean("gpu_timing", true).putBoolean("vblank60", true)
+                        .putBoolean("prefer60_" + preset.size, true).apply();
+                preset.applyComparison(settings);
+                Intent launch = GameLaunch.intent(context);
+                List<String> args = new java.util.ArrayList<>(Arrays.asList(launch.getStringArrayExtra("arguments")));
+                assertSame(preset, PerformanceProfile.read(settings));
+                assertResolution(args, preset.size);
+                assertTrue(args.remove("--video_mode_refresh_rate=" + preset.fps()));
+                assertFalse(launch.getBooleanExtra("profiler", true));
+                assertFalse(launch.getBooleanExtra("prefer60", true));
+                assertTrue(modes.add(preset.size + "@" + preset.fps()));
+                args.removeIf(a -> a.startsWith("--cache_root=") || a.startsWith("--render_resolution="));
+                assertEquals(stock, args);
+            }
+        }
+        assertEquals(10, modes.size());
+    }
+
+    @Test public void menuExitRequiresTheShutdownSequenceAndNeverMasksDeviceLoss() {
+        String quit = "MENU: quit to desktop selected\n";
+        String done = "Execution complete\nTitle terminated; hard-exiting process.";
+        assertFalse(SessionReport.menuExit(quit));
+        assertFalse(SessionReport.menuExit(done));
+        assertFalse(SessionReport.menuExit(done + quit));
+        assertTrue(SessionReport.menuExit(quit + done));
+        String loss = quit + "VK_ERROR_DEVICE_LOST\n" + done;
+        assertFalse(SessionReport.menuExit(loss));
+        assertTrue(SessionReport.parse(loss).startsWith("Perda do dispositivo"));
+        assertTrue(SessionReport.parse("VulkanPipelineCache: driver pipeline cache loaded (1024 bytes)")
+                .contains("Cache Vulkan carregado · 1024 bytes"));
+    }
+
+    @Test public void test11RealSessionWhenAvailable() throws Exception {
+        String source = System.getenv("PIXEL_TEST11_LOG");
+        org.junit.Assume.assumeTrue(source != null);
+        File sdk = SessionReport.file(context);
+        sdk.getParentFile().mkdirs();
+        Files.copy(new File(source).toPath(), sdk.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        String report = SessionReport.read(context);
+        assertTrue(report, report.startsWith("Partida encerrada pelo menu."));
+        assertTrue(report, report.contains("26,8 FPS"));
+        assertTrue(report, report.contains("5495 quadros"));
+        assertTrue(report, report.contains("481 intervalos"));
+        assertTrue(report, report.contains("Últimos 60 s · 18,6 FPS · 365 intervalos"));
+        assertTrue(report, report.contains("Cache Vulkan inicial vazio"));
+    }
+
+    private static final String CACHE_NAME = "514307030002_000102030405060708090a0b0c0d0e0f.vkpc";
+
+    private static byte[] driverBlob() {
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(70000).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        buffer.putInt(32).putInt(1).putInt(0x5143).putInt(0x07030002);
+        for (int i = 0; i < 16; ++i) buffer.put((byte)i);
+        buffer.putInt(69996, 0x44556677);
+        return buffer.array();
+    }
+
+    private static File driverCache(Intent launch) {
+        for (String arg : launch.getStringArrayExtra("arguments")) {
+            if (arg.startsWith("--cache_root=")) return new File(arg.substring("--cache_root=".length()),
+                    "shaders/local/" + CACHE_NAME);
+        }
+        throw new AssertionError("Missing cache path");
+    }
+
+    @Test public void seedOnlyValidDriverCacheOnCleanExitAndLeaveHdIntact() throws Exception {
+        PerformanceProfile.PRESETS[3].apply(settings);
+        Intent hd = GameLaunch.intent(context);
+        File source = driverCache(hd);
+        source.getParentFile().mkdirs();
+        byte[] blob = driverBlob();
+        Files.write(source.toPath(), blob);
+        Files.write(new File(source.getParentFile(), "other.xpso").toPath(), new byte[]{9});
+        SessionRecord.start(context, hd);
+        String evidence = "Vulkan device 'Test': API 1.4.370, vendor 0x5143, device 0x7030002, driver version 1\n"
+                + "VulkanPipelineCache: saved driver pipeline cache (70000 bytes)\n"
+                + "MENU: quit to desktop selected\nExecution complete\nTitle terminated; hard-exiting process.";
+        Files.write(SessionReport.file(context).toPath(), evidence.getBytes(StandardCharsets.UTF_8));
+        SessionReport.rotate(context);
+        PerformanceProfile.COMPARISON_60[3].applyComparison(settings);
+        Intent lower = GameLaunch.intent(context);
+        File target = driverCache(lower);
+        assertNotEquals(source, target);
+        assertFalse(target.exists());
+        String[] args = lower.getStringArrayExtra("arguments");
+        File previous = SessionReport.file(context, true);
+        for (String invalid : new String[]{evidence + "\nVK_ERROR_DEVICE_LOST", evidence + "\nusing the system driver",
+                evidence.replace("70000", "77000"), evidence.replace("0x5143", "0xABCD"), evidence.substring(0, 120)}) {
+            Files.write(previous.toPath(), invalid.getBytes(StandardCharsets.UTF_8));
+            PipelineCache.prepare(context, lower, args);
+            assertFalse(target.exists());
+        }
+        Files.write(previous.toPath(), evidence.getBytes(StandardCharsets.UTF_8));
+        lower.putExtra("driver", "different");
+        PipelineCache.prepare(context, lower, args);
+        assertFalse(target.exists());
+        lower.putExtra("driver", hd.getStringExtra("driver"));
+        PipelineCache.prepare(context, lower, args);
+        assertArrayEquals(blob, Files.readAllBytes(target.toPath()));
+        assertEquals(1, target.getParentFile().listFiles().length);
+        Files.write(target.toPath(), new byte[]{2});
+        PipelineCache.prepare(context, lower, args);
+        assertArrayEquals(new byte[]{2}, Files.readAllBytes(target.toPath()));
+        assertArrayEquals(blob, Files.readAllBytes(source.toPath()));
+    }
+
+    @Test public void rejectTruncatedMismatchedOrMalformedPipelineCache() throws Exception {
+        File source = new File(context.getCacheDir(), CACHE_NAME);
+        File dst = new File(context.getCacheDir(), "seed");
+        byte[] blob = driverBlob();
+        Files.write(source.toPath(), blob);
+        assertFalse(PipelineCache.copy(source.toPath(), dst.toPath(), blob.length - 1));
+        for (int offset : new int[]{0, 4, 8, 12, 16, 31}) {
+            byte[] bad = blob.clone();
+            bad[offset] = 0;
+            if (offset != 0 && offset != 4) bad[offset] = (byte) 0xff;
+            Files.write(source.toPath(), bad);
+            assertFalse(PipelineCache.copy(source.toPath(), dst.toPath(), blob.length));
+        }
+        assertFalse(dst.exists());
+    }
+
+    @Test public void originalReferenceStableAndOptOutDoNotSeed() {
+        for (int i : new int[]{0, 2, 3}) {
+            PerformanceProfile.PRESETS[i].apply(settings);
+            assertFalse(GameLaunch.intent(context).getBooleanExtra("seed_cache", true));
+        }
+        PerformanceProfile.COMPARISON[3].applyComparison(settings);
+        assertTrue(GameLaunch.intent(context).getBooleanExtra("seed_cache", false));
+        assertFalse(GameLaunch.intent(context, true).getBooleanExtra("seed_cache", true));
+        settings.edit().putBoolean("seed_cache", false).apply();
+        assertFalse(GameLaunch.intent(context).getBooleanExtra("seed_cache", true));
     }
 }

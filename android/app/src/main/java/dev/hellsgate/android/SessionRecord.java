@@ -15,6 +15,9 @@ import java.util.Properties;
 
 /** Saved before SDL loads, so a native crash or a system kill cannot erase the launch request. */
 final class SessionRecord {
+    static final int TEST_NUMBER = 12;
+    static final String BUILD = "0.8.8-pixel." + TEST_NUMBER;
+
     private SessionRecord() {}
 
     private static AtomicFile record(Context context, boolean previous) {
@@ -59,7 +62,7 @@ final class SessionRecord {
 
     static void start(Context c, Intent intent) {
         Properties props = new Properties();
-        props.setProperty("build", "0.8.8-pixel.11");
+        props.setProperty("build", BUILD);
         props.setProperty("process", Application.getProcessName());
         props.setProperty("pid", Integer.toString(android.os.Process.myPid()));
         props.setProperty("start", Long.toString(System.currentTimeMillis()));
@@ -99,7 +102,7 @@ final class SessionRecord {
         }
     }
 
-    private static Properties read(Context c, boolean previous) {
+    static Properties read(Context c, boolean previous) {
         Properties props = new Properties();
         try (java.io.FileInputStream in = record(c, previous).openRead()) {
             props.load(in);
@@ -116,6 +119,7 @@ final class SessionRecord {
         out.append("Solicitado · ").append(p.getProperty("profile", "—")).append(" · ")
                 .append(p.getProperty("size", "—")).append(" · ")
                 .append(p.getProperty("video_mode_refresh_rate", "—")).append(" FPS");
+        if (p.containsKey("driver")) out.append("\nDriver selecionado · ").append(p.getProperty("driver"));
         if (p.containsKey("activity_finished")) return out.append("\nAtividade finalizada.").toString();
         if (Build.VERSION.SDK_INT >= 30) {
             try {

@@ -23,7 +23,7 @@ public class HellsGateActivity extends SDLActivity {
         SessionReport.rotate(this);
         SessionRecord.start(this, getIntent());
         DiagLog.init(getApplicationContext());
-        DiagLog.line("PIXEL test=11 host=" + android.app.Application.getProcessName()
+        DiagLog.line("PIXEL test=" + SessionRecord.TEST_NUMBER + " host=" + android.app.Application.getProcessName()
                 + " pid=" + android.os.Process.myPid() + " stage=before_sdl");
         DiagLog.startSession(getIntent().getBooleanExtra("profiler", false));
         super.onCreate(savedInstanceState);
@@ -97,6 +97,7 @@ public class HellsGateActivity extends SDLActivity {
         for (String option : args) {
             if (!option.contains("/")) DiagLog.line("PIXEL " + option);
         }
+        PipelineCache.prepare(this, getIntent(), args);
         return args;
     }
 }

@@ -1,6 +1,6 @@
 # Hell’s Gate para Android · Pixel Code
 
-Versão de teste 0.8.8-pixel.11, código 23. Android 10 ou superior, ARM64, Vulkan 1.1.
+Versão de teste 0.8.8-pixel.12, código 24. Android 10 ou superior, ARM64, Vulkan 1.1.
 O pacote `dev.pixelcode.hellsgate` pode coexistir com o original. Cada instalação tem seus
 próprios arquivos, saves, configurações e caches. O aplicativo não contém a mídia do jogo.
 
@@ -26,6 +26,29 @@ próprios arquivos, saves, configurações e caches. O aplicativo não contém a
 
 Em **Desempenho → Resolução interna**, escolha 360p, 450p, 540p, 630p ou 720p.
 O limite de 30 FPS altera a simulação e pode tornar os menus mais lentos.
+
+## Teste 12
+
+Em **Desempenho → Comparar resoluções**, cada uma das duas linhas oferece 360p,
+450p, 540p, 630p e 720p. Ao tocar em uma opção, o launcher salva a resolução e a
+meta da linha (30 ou 60 FPS), mantém o driver selecionado e aplica os demais ajustes
+do perfil Original. A proporção e a compilação ficam automáticas, com filtro bilinear,
+renderização dinâmica e sem opções experimentais, contador ou análise avançada.
+Em 720p a partida continua usando o modo nativo, sem enviar `render_resolution`.
+As outras quatro opções usam o suporte a dimensões do motor 0.8.8-beta.
+
+**Reaproveitar cache Vulkan na primeira execução** vem ativado. Ao abrir uma
+resolução abaixo de 720p com os ajustes de comparação e sem pasta de cache local,
+o launcher pode copiar o arquivo `.vkpc` de outra resolução. A partida anterior
+precisa ter terminado pelo menu, com o mesmo driver e renderização dinâmica.
+O launcher confere o tamanho registrado, o cabeçalho e o nome do arquivo. O motor
+confere o UUID do driver em uso. A cópia preserva a origem e não substitui arquivos
+existentes. O modo de referência e o HD nunca recebem essa cópia.
+
+O resumo do diagnóstico identifica o encerramento pelo menu quando o motor
+registra a sequência completa de saída sem falha na fila ou perda do dispositivo.
+Para partidas longas, informa também o desempenho das amostras completas mais
+próximas dos últimos 60 segundos e o estado inicial do cache Vulkan.
 
 ## Teste 11
 
@@ -68,8 +91,8 @@ do Teste 9 saíram desta compilação. A escolha manual de threads é independen
 - **Original** restaura a configuração de referência, mantém o driver selecionado e
   volta à proporção automática. Desliga o contador de FPS, TU_DEBUG, a captura de
   logcat, a medição de GPU e os ajustes experimentais.
-- **Comparar resolução** usa filtro bilinear, 30 FPS e compilação automática em
-  540p, 630p e 720p. O perfil Estável conserva as duas threads em 540p.
+- Nos Testes 10 e 11, **Comparar resolução** usava filtro bilinear, 30 FPS e
+  compilação automática em 540p, 630p e 720p. O perfil Estável conserva as duas threads em 540p.
 - Em 720p o jogo escolhe seu tamanho nativo. As demais opções usam o parâmetro
   `render_resolution` da base. A seleção permanece após uma falha.
 - O cache novo fica separado por tamanho, driver e modo de renderização.
@@ -78,11 +101,11 @@ do Teste 9 saíram desta compilação. A escolha manual de threads é independen
 
 ### Validação no aparelho
 
-Instale sobre o Teste 10. Mantenha o mesmo driver usado na versão de referência.
-Na primeira partida, toque em **Testar padrão oficial** e repita o trecho que falhava.
-Exporte o diagnóstico antes de iniciar outro teste. Depois compare 720p, 630p e
-540p a 30 FPS. Para comparar desempenho após o aquecimento do cache, repita o mesmo
-trecho na segunda execução. Registre também qualquer falha na primeira execução.
+Instale sobre o Teste 11 e mantenha o mesmo driver da partida bem-sucedida em HD.
+Em **Comparar resoluções**, selecione 630p na linha de 60 FPS e inicie em **Jogar**.
+Repita o mesmo trecho com 540p e 720p nessa linha. **Testar padrão oficial** sempre
+inicia em 720p e usa um cache separado. Para comparar desempenho, repita o mesmo
+trecho na segunda execução de cada modo. Exporte também a primeira tentativa se falhar.
 
 Use **Diagnóstico → Exportar diagnóstico ZIP** para a sessão mais recente ou
 **Exportar partida anterior** para a tentativa imediatamente anterior, quando existente.
@@ -93,11 +116,12 @@ jogo, saves e caches ficam de fora.
 O registro Android indica o tamanho solicitado e o driver escolhido. O log do SDK
 confirma a biblioteca Vulkan carregada. Em resoluções menores, procure `RENDER SIZE`
 para verificar a alteração feita pelo jogo. O modo nativo não gera essa mensagem.
-O resumo usa as amostras `PERF: guest` da versão oficial, com taxas e durações
-arredondadas, e exibe a média ponderada pelo tempo. Os logs antigos com amostras
+O resumo divide o total de quadros pelo tempo das amostras `PERF: guest` da versão
+oficial. Usa a diferença entre horários consecutivos quando compatível com a
+duração arredondada informada pelo motor. Os logs antigos com amostras
 `PIXEL guest` conservam P95 e P99 e têm prioridade para evitar dupla contagem.
 
-## Montar o APK do Teste 11 no Linux
+## Montar o APK do Teste 12 no Linux
 
 Use JDK 21, Python 3, Android SDK 35 e build-tools 35.0.0. Defina `ANDROID_HOME`.
 O script precisa das fontes Java do SDL na revisão do ReXGlue v0.10.0. Em uma cópia
@@ -120,11 +144,11 @@ mídia do jogo, as chaves e os binários gerados devem ficar fora do Git.
 ```bash
 (cd android && gradle testDebugUnitTest)
 # Requer o módulo Python unicorn.
-python3 android/tests/check_render_sizes.py out/pixel-test/HellsGate-Pixel-0.8.8-test11-arm64.apk
+python3 android/tests/check_render_sizes.py out/pixel-test/HellsGate-Pixel-0.8.8-test12-arm64.apk
 ```
 
 Os testes Java usam Robolectric. As verificações opcionais usam `PIXEL_STANDALONE_XEX`,
-`PIXEL_TU_ZIP` e `PIXEL_TEST5_LOG` apontando para arquivos locais. O teste ARM64
+`PIXEL_TU_ZIP`, `PIXEL_TEST5_LOG` e `PIXEL_TEST11_LOG` apontando para arquivos locais. O teste ARM64
 executa a função de dimensão do próprio APK em memória simulada, com o logger desativado.
 Confere os registradores e as quatro dimensões gravadas nos buffers, inclusive o caminho
 nativo sem parâmetro. A validação de estabilidade e FPS depende de uma partida com a GPU real.

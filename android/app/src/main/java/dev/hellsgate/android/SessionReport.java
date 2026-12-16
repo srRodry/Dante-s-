@@ -18,6 +18,7 @@ final class SessionReport {
             "PERF: guest ([0-9]+\\.[0-9]+) fps \\(([0-9]+) frames in ([0-9]+\\.[0-9]+) s\\), "
                     + "worst frame ([0-9]+) ms, ([0-9]+) over 50 ms");
     private static final Pattern RESIZED = Pattern.compile("RENDER SIZE: [0-9]+x[0-9]+ -> ([0-9]+x[0-9]+)");
+    private static final Pattern CACHE = Pattern.compile("driver pipeline cache (empty|loaded) \\(([0-9]+) bytes\\)");
     private static final Pattern DEVICE = Pattern.compile("Vulkan device '([^'\\r\\n]+)': API ([0-9.]+)");
     private static final Pattern LOADED = Pattern.compile("Vulkan driver: loaded ([^\\r\\n]+?) with libadrenotools");
 
@@ -47,9 +48,16 @@ final class SessionReport {
                 || text.contains("PIXEL Vulkan submit failed result=-4 ");
     }
 
-    private static boolean queueFailure(String text) {
+    static boolean queueFailure(String text) {
         return text.contains("Failed to submit a Vulkan command buffer")
                 || text.contains("Failed to await submission completion Vulkan fences");
+    }
+
+    static boolean menuExit(String text) {
+        int menu = text.lastIndexOf("MENU: quit to desktop selected");
+        int done = text.lastIndexOf("Execution complete");
+        return menu >= 0 && done > menu && text.lastIndexOf("Title terminated; hard-exiting process.") > done
+                && !lost(text) && !queueFailure(text);
     }
 
     static String read(Context c) {
@@ -64,6 +72,8 @@ final class SessionReport {
             while ((line = log.readLine()) != null) {
                 if (line.contains("PIXEL Vulkan ") || line.contains("PIXEL guest") || line.contains("PERF: guest")
                         || line.contains("RENDER SIZE:") || line.contains("Vulkan device '") || line.contains("Vulkan driver:")
+                        || line.contains("MENU: quit to desktop selected") || line.contains("Execution complete")
+                        || line.contains("Title terminated; hard-exiting process.") || line.contains("driver pipeline cache ")
                         || line.contains("using the system driver") || lost(line) || queueFailure(line)) {
                     relevant.append(line).append('\n');
                 }
@@ -75,30 +85,68 @@ final class SessionReport {
         }
     }
 
+    private static long sampleTime(String text, int sample) {
+        int start = text.lastIndexOf('\n', sample) + 1;
+        if (sample - start < 25 || text.charAt(start) != '[' || text.charAt(start + 24) != ']') return -1;
+        try {
+            String stamp = text.substring(start + 1, start + 24).replace(' ', 'T');
+            return java.time.LocalDateTime.parse(stamp).toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+        } catch (java.time.DateTimeException invalid) {
+            return -1;
+        }
+    }
+
     // The stock sampler reports rounded rates and durations, without a latency histogram.
     // Include intervals with no progress, and never count a previous build's samples twice.
     private static String upstreamSummary(String text, String empty) {
         Matcher m = PERF.matcher(text);
-        double elapsed = 0, weighted = 0, latest = 0;
+        double elapsed = 0, latest = 0;
+        long previousTime = -1;
         long total = 0, peak = 0, slow = 0;
+        // Report complete windows closest to the last minute. Keep the opening
+        // in the full-session average even when it includes a long loading pause.
+        java.util.ArrayDeque<double[]> recent = new java.util.ArrayDeque<>();
+        double recentTime = 0;
+        long recentFrames = 0, recentSlow = 0;
         while (m.find()) {
             try {
                 double fps = Double.parseDouble(m.group(1)), seconds = Double.parseDouble(m.group(3));
                 long count = Long.parseLong(m.group(2)), worst = Long.parseLong(m.group(4));
                 long over = Long.parseLong(m.group(5));
                 if (!Double.isFinite(seconds) || !Double.isFinite(fps) || seconds <= 0 || over > count) continue;
+                // Millisecond timestamps refine a rounded duration only when consistent
+                // with it. Ignore clock changes, missing samples and unrelated log lines.
+                long current = sampleTime(text, m.start());
+                double delta = (current - previousTime) / 1000.0;
+                if (previousTime >= 0 && current > previousTime && Math.abs(delta - seconds) <= 0.052) seconds = delta;
+                previousTime = current;
                 latest = fps;
                 elapsed += seconds;
-                weighted += fps * seconds;
                 total += count;
                 peak = Math.max(peak, worst);
                 slow += over;
+                recent.addLast(new double[]{seconds, count, over});
+                recentTime += seconds;
+                recentFrames += count;
+                recentSlow += over;
+                while (recent.size() > 1 && recentTime - recent.getFirst()[0] / 2 >= 60.0) {
+                    double[] first = recent.removeFirst();
+                    recentTime -= first[0];
+                    recentFrames -= (long) first[1];
+                    recentSlow -= (long) first[2];
+                }
             } catch (NumberFormatException ignored) { /* partial or malformed line */ }
         }
         if (elapsed == 0) return empty;
-        return String.format(java.util.Locale.forLanguageTag("pt-BR"),
+        java.util.Locale locale = java.util.Locale.forLanguageTag("pt-BR");
+        String stats = String.format(locale,
                 "Média estimada de %.1f FPS em %.1f s · %d quadros%n%d intervalos acima de 50 ms · Pico de %d ms%nÚltima amostra · %.1f FPS",
-                weighted / elapsed, elapsed, total, slow, peak, latest);
+                total / elapsed, elapsed, total, slow, peak, latest);
+        if (elapsed > recentTime && elapsed >= 60.0 && recentTime > 0) {
+            stats += String.format(locale, "%nÚltimos %.0f s · %.1f FPS · %d intervalos acima de 50 ms",
+                    recentTime, recentFrames / recentTime, recentSlow);
+        }
+        return stats;
     }
 
     static String parse(String text) {
@@ -129,6 +177,9 @@ final class SessionReport {
                     (frames - firstFrames) * 1e6 / (micros - firstMicros), summary);
         }
         if (windows == 0) summary = upstreamSummary(text, summary);
+        Matcher cache = CACHE.matcher(text);
+        if (cache.find()) summary += cache.group(1).equals("loaded")
+                ? "\nCache Vulkan carregado · " + cache.group(2) + " bytes" : "\nCache Vulkan inicial vazio";
         Matcher resized = RESIZED.matcher(text);
         if (windows == 0 && resized.find()) summary += "\nResolução interna · " + resized.group(1);
         Matcher device = DEVICE.matcher(text);
@@ -144,6 +195,7 @@ final class SessionReport {
         if (text.contains("Vulkan driver: TU_DEBUG=sysmem")) summary += "\nSysmem solicitado";
         if (lost(text)) summary = "Perda do dispositivo Vulkan. A partida foi interrompida.\n" + summary;
         else if (queueFailure(text)) summary = "Falha na fila de comandos Vulkan.\n" + summary;
+        else if (menuExit(text)) summary = "Partida encerrada pelo menu.\n" + summary;
         return summary;
     }
 }

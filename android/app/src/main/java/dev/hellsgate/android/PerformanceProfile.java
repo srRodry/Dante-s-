@@ -14,11 +14,21 @@ final class PerformanceProfile {
         new PerformanceProfile("Qualidade", NATIVE_SIZE, true, "-1", "SGSR"),
         new PerformanceProfile("Original", NATIVE_SIZE, false, "-1", "Bilinear")
     };
-    static final PerformanceProfile[] COMPARISON = {
-        new PerformanceProfile("540p direto", STABLE_SIZE, true, "-1", "Bilinear"),
-        new PerformanceProfile("Equilíbrio", SIZES[3], true, "-1", "Bilinear"),
-        new PerformanceProfile("HD direto", NATIVE_SIZE, true, "-1", "Bilinear")
-    };
+    static final PerformanceProfile[] COMPARISON = comparisons(true);
+    static final PerformanceProfile[] COMPARISON_60 = comparisons(false);
+
+    private static PerformanceProfile[] comparisons(boolean lock30) {
+        PerformanceProfile[] choices = new PerformanceProfile[SIZES.length];
+        for (int i = 0; i < SIZES.length; ++i) {
+            String size = SIZES[i];
+            String title = size.equals(NATIVE_SIZE) ? "HD direto" : size.equals("1120x630") ? "Equilíbrio" : "Direto";
+            choices[i] = new PerformanceProfile(title, size, lock30, "-1", "Bilinear");
+            if (!lock30 && size.equals(NATIVE_SIZE)) choices[i] = PRESETS[3];
+            if (!lock30 && size.equals(PRESETS[1].size)) choices[i] = PRESETS[1];
+        }
+        return choices;
+    }
+
     final String title, size, workers, filter;
     final boolean lock30;
 
@@ -66,13 +76,21 @@ final class PerformanceProfile {
     }
 
     void apply(SharedPreferences p) {
+        apply(p, this == PRESETS[3]);
+    }
+
+    void applyComparison(SharedPreferences p) {
+        apply(p, true);
+    }
+
+    private void apply(SharedPreferences p, boolean cleanVideo) {
         SharedPreferences.Editor e = p.edit().putString("render_size", size)
                 .putBoolean("lock_30fps", lock30).putString(workerKey(size), workers)
                 .putString("upscaler", filter).putBoolean("upstream_native_10", true);
         resetExperiments(e);
         if (this != PRESETS[0]) e.putBoolean(displayKey(), false);
-        if (this == PRESETS[3]) {
-            // The stock reference must also recover from an old custom aspect or TU_DEBUG.
+        if (cleanVideo) {
+            // A controlled resolution change must not inherit aspect, debug or profiling overrides.
             e.putString("aspect", GamePaths.ASPECT_AUTO).putString("tu_debug", "")
                     .putString("sgsr_sharpness", GamePaths.SHARPNESS_DEFAULT)
                     .putBoolean("show_fps", false).putBoolean("gpu_timing", false)
@@ -93,19 +111,27 @@ final class PerformanceProfile {
         String filter = valid(p.getString("upscaler", ""), GamePaths.UPSCALER_OPTIONS, "Bilinear");
         if (!p.getBoolean("batch", false) && !(lock30 && p.getBoolean("vblank60", false))
                 && !p.getBoolean("classic_render_passes", false) && !p.getBoolean("protection_shadow", false)) {
-            for (PerformanceProfile preset : COMPARISON) {
-                if (size.equals(preset.size) && lock30 == preset.lock30
-                        && workers.equals(preset.workers) && filter.equals(preset.filter)) return preset;
+            if (cleanOptions(p) && workers.equals("-1") && filter.equals("Bilinear")) {
+                for (PerformanceProfile preset : lock30 ? COMPARISON : COMPARISON_60) {
+                    if (size.equals(preset.size) && !preset.prefer60(p)) return preset;
+                }
             }
             for (PerformanceProfile preset : PRESETS) {
-                if (preset == PRESETS[3] && (!GamePaths.ASPECT_AUTO.equals(p.getString("aspect", GamePaths.ASPECT_AUTO))
-                        || !p.getString("tu_debug", "").isEmpty() || p.getBoolean("show_fps", false)
-                        || p.getBoolean("gpu_timing", false) || p.getBoolean("profiler", false))) continue;
+                if (preset == PRESETS[3] && !cleanOptions(p)) continue;
                 if (size.equals(preset.size) && lock30 == preset.lock30
                         && workers.equals(preset.workers) && filter.equals(preset.filter)) return preset;
             }
         }
         return new PerformanceProfile("Personalizado", size, lock30, workers, filter);
+    }
+
+    static boolean cleanOptions(SharedPreferences p) {
+        return GamePaths.ASPECT_AUTO.equals(p.getString("aspect", GamePaths.ASPECT_AUTO))
+                && p.getString("tu_debug", "").isEmpty() && !p.getBoolean("show_fps", false)
+                && !p.getBoolean("gpu_timing", false) && !p.getBoolean("profiler", false)
+                && !p.getBoolean("batch", false) && !p.getBoolean("protection_shadow", false)
+                && !p.getBoolean("classic_render_passes", false) && !p.getBoolean("vblank60", false)
+                && GamePaths.SHARPNESS_DEFAULT.equals(p.getString("sgsr_sharpness", GamePaths.SHARPNESS_DEFAULT));
     }
 
     String fps() { return lock30 ? "30" : "60"; }
