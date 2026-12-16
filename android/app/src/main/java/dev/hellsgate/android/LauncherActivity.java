@@ -17,6 +17,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.RadioButton;
@@ -57,6 +58,8 @@ public class LauncherActivity extends Activity {
     private Button exportSavesButton;
     private TextView driverLabel;
     private volatile boolean importing;
+    private ScrollView panel;
+    private View home;
     private int stagger;
 
     private int dp(int value) {
@@ -171,35 +174,68 @@ public class LauncherActivity extends Activity {
         stagger = 0;
 
         FrameLayout frame = new FrameLayout(this);
-        GradientDrawable sky = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.rgb(10, 5, 4), Color.rgb(43, 12, 4), Color.rgb(12, 6, 5)});
-        frame.setBackground(sky);
+        frame.setBackgroundColor(Color.BLACK);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setPadding(dp(22), dp(26), dp(22), dp(26));
+        // Arte de fundo em tela cheia (assets/launcher_bg.jpg), com véu escuro.
+        try {
+            ImageView bg = new ImageView(this);
+            bg.setImageBitmap(android.graphics.BitmapFactory.decodeStream(
+                    getAssets().open("launcher_bg.jpg")));
+            bg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            frame.addView(bg, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+            // Zoom lento contínuo (Ken Burns) para o fundo respirar.
+            bg.animate().scaleX(1.08f).scaleY(1.08f).setDuration(24000)
+                    .setInterpolator(new android.view.animation.LinearInterpolator())
+                    .start();
+        } catch (Exception ignored) {
+            GradientDrawable sky = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.rgb(10, 5, 4), Color.rgb(43, 12, 4), Color.rgb(12, 6, 5)});
+            frame.setBackground(sky);
+        }
+        View veil = new View(this);
+        veil.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Color.argb(190, 0, 0, 0), Color.argb(70, 0, 0, 0),
+                        Color.argb(150, 0, 0, 0)}));
+        frame.addView(veil, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
 
-        TextView kicker = label("ABANDONAI TODA A ESPERANÇA", 12, GOLD, true);
-        kicker.setGravity(Gravity.CENTER);
-        root.addView(kicker);
+        // Tela inicial: título e JOGAR à esquerda, menu à direita.
+        LinearLayout homeLayout = new LinearLayout(this);
+        homeLayout.setOrientation(LinearLayout.HORIZONTAL);
+        homeLayout.setPadding(dp(36), dp(28), dp(36), dp(28));
+        home = homeLayout;
+        frame.addView(homeLayout, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setGravity(Gravity.CENTER_VERTICAL);
+        homeLayout.addView(left, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1.25f));
+
+        TextView kicker = label("DANTE'S INFERNO · PORT ANDROID", 12, GOLD, true);
+        left.addView(kicker);
         enter(kicker);
 
-        TextView title = label("HELL'S GATE", 42, PARCHMENT, true);
-        title.setGravity(Gravity.CENTER);
-        root.addView(title);
+        TextView title = label("HELL'S\nGATE", 64, PARCHMENT, true);
+        title.setLineSpacing(0, 0.95f);
+        title.setShadowLayer(dp(6), 0, dp(3), Color.argb(200, 255, 80, 0));
+        left.addView(title);
         enter(title);
 
-        TextView subtitle = label("Dante's Inferno · recompilação nativa", 14, ASH, false);
-        subtitle.setGravity(Gravity.CENTER);
-        root.addView(subtitle);
+        TextView subtitle = label("— ABANDONAI TODA A ESPERANÇA —", 13, GOLD, true);
+        left.addView(subtitle);
         enter(subtitle);
 
-        status = label("", 15, Color.WHITE, false);
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(0, dp(14), 0, dp(4));
-        root.addView(status);
+        status = label("", 14, Color.WHITE, false);
+        status.setPadding(0, dp(12), 0, dp(4));
+        left.addView(status);
         enter(status);
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -207,30 +243,63 @@ public class LauncherActivity extends Activity {
         progressBar.setVisibility(View.GONE);
         progressBar.setProgressTintList(
                 android.content.res.ColorStateList.valueOf(EMBER));
-        root.addView(progressBar, new LinearLayout.LayoutParams(
+        left.addView(progressBar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         playButton = actionButton("▶  JOGAR", true);
+        playButton.setTextSize(26);
         playButton.setOnClickListener(v -> {
             v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90)
                     .withEndAction(() -> startActivity(
                             new Intent(this, HellsGateActivity.class))).start();
         });
         LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(64));
-        playParams.setMargins(0, dp(12), 0, dp(4));
-        root.addView(playButton, playParams);
+                dp(340), dp(72));
+        playParams.setMargins(0, dp(14), 0, dp(4));
+        left.addView(playButton, playParams);
         enter(playButton);
-        // Pulso de brasa contínuo no botão principal.
-        playButton.animate().scaleX(1.015f).scaleY(1.015f).setDuration(1100)
+        playButton.animate().scaleX(1.02f).scaleY(1.02f).setDuration(1100)
                 .setStartDelay(900).withEndAction(new Runnable() {
                     @Override public void run() {
                         playButton.animate().scaleX(1f).scaleY(1f).setDuration(1100)
                                 .withEndAction(() -> playButton.animate()
-                                        .scaleX(1.015f).scaleY(1.015f).setDuration(1100)
+                                        .scaleX(1.02f).scaleY(1.02f).setDuration(1100)
                                         .withEndAction(this).start()).start();
                     }
                 }).start();
+
+        // Menu da direita: cada item abre o painel de ajustes.
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setGravity(Gravity.CENTER_VERTICAL);
+        homeLayout.addView(menu, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        String[][] menuDefs = {
+                {"Importar jogo", "Pasta extraída · default.xex"},
+                {"Driver GPU", "Turnip / Adreno"},
+                {"Saves", "Gerenciar progresso"},
+                {"Configurações", "Gráficos e desempenho"}};
+        for (String[] def : menuDefs) {
+            Button item = actionButton(def[0] + "\n" + def[1] + "   ›", false);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            item.setOnClickListener(v -> showPanel(true));
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(76));
+            mp.setMargins(dp(24), dp(7), 0, dp(7));
+            menu.addView(item, mp);
+            enter(item);
+        }
+
+        // Painel de ajustes (cartões), oculto até tocar num item do menu.
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(22), dp(20), dp(22), dp(26));
+        root.setBackgroundColor(Color.argb(235, 8, 4, 3));
+        Button back = actionButton("‹  Voltar", false);
+        back.setOnClickListener(v -> showPanel(false));
+        root.addView(back, new LinearLayout.LayoutParams(dp(180),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
 
         LinearLayout profiles = card(root, "I · LIMBO", "Perfis de um toque");
         LinearLayout profileRow = new LinearLayout(this);
@@ -339,10 +408,13 @@ public class LauncherActivity extends Activity {
                 + "relatos de bug)", "gpu_timing", false);
         saves.addView(label("Arquivo de log: " + DiagLog.displayPath, 12, ASH, false));
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.addView(root);
-        frame.addView(scroll);
+        panel = new ScrollView(this);
+        panel.setFillViewport(true);
+        panel.addView(root);
+        panel.setVisibility(View.GONE);
+        frame.addView(panel, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
 
         // Portão de abertura: véu escuro que se dissipa revelando o launcher.
         View gate = new View(this);
@@ -357,6 +429,31 @@ public class LauncherActivity extends Activity {
 
         setContentView(frame);
         refresh();
+    }
+
+    private void showPanel(boolean show) {
+        if (show) {
+            panel.setVisibility(View.VISIBLE);
+            panel.setAlpha(0f);
+            panel.setTranslationX(dp(60));
+            panel.animate().alpha(1f).translationX(0f).setDuration(320)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+            home.setVisibility(View.GONE);
+        } else {
+            panel.setVisibility(View.GONE);
+            home.setVisibility(View.VISIBLE);
+            home.setAlpha(0f);
+            home.animate().alpha(1f).setDuration(280).start();
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (panel != null && panel.getVisibility() == View.VISIBLE) {
+            showPanel(false);
+        } else {
+            super.onBackPressed();
+        }
     }
 
     private void refresh() {
