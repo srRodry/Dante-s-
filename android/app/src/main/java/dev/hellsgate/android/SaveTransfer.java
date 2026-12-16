@@ -70,10 +70,7 @@ final class SaveTransfer {
             titleDirId = findDir(rootId, TITLE_ID, 0);
         }
         if (titleDirId == null) {
-            throw new IOException("No Dante's Inferno saves found. Pick a folder that contains a "
-                    + "\"" + TITLE_ID + "\" folder (for example Xenia's \"content\" folder or the "
-                    + "PC version's userdata folder). Saves copied straight off an Xbox 360 "
-                    + "(single STFS files) need to be extracted first.");
+            throw new IOException("Selecione a pasta de saves com o diretório " + TITLE_ID + ".");
         }
 
         File userData = GamePaths.userData(context);
@@ -90,28 +87,23 @@ final class SaveTransfer {
             }
         }
         File dest = new File(new File(userData, xuid), TITLE_ID);
-        if (dest.exists()) {
-            String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
-            File backup = new File(new File(userData, "save-backups"), stamp);
-            if (!backup.mkdirs() || !dest.renameTo(new File(backup, TITLE_ID))) {
-                throw new IOException("Could not back up the existing saves");
-            }
-        }
         File staging = new File(userData, TITLE_ID + ".importing");
         GameImporter.deleteRecursively(staging);
-        if (!staging.mkdirs()) throw new IOException("Cannot create " + staging);
+        if (!staging.mkdirs()) throw new IOException("Falha ao criar " + staging);
         try {
             copyIn(titleDirId, staging);
+            if (files == 0) throw new IOException("A pasta de saves está vazia.");
+            File parent = dest.getParentFile();
+            if (parent != null) parent.mkdirs();
+            String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(new Date());
+            File backup = new File(new File(userData, "save-backups"), stamp);
+            if (dest.exists() && !backup.mkdirs()) throw new IOException("Falha ao preservar os saves.");
+            DirectorySwap.commit(staging, dest, new File(backup, TITLE_ID));
         } catch (IOException | RuntimeException e) {
             GameImporter.deleteRecursively(staging);
             throw e;
         }
-        File parent = dest.getParentFile();
-        if (parent != null) parent.mkdirs();
-        if (!staging.renameTo(dest)) {
-            throw new IOException("Cannot move imported saves into place");
-        }
-        return "Imported " + files + " save file(s).";
+        return "Arquivos de progresso importados: " + files;
     }
 
     private String runExport(Context context) throws IOException {
@@ -126,7 +118,7 @@ final class SaveTransfer {
             }
         }
         if (titleDirs.isEmpty()) {
-            throw new IOException("There are no saves to export yet.");
+            throw new IOException("Nenhum progresso salvo para exportar.");
         }
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
         Uri rootDoc = DocumentsContract.buildDocumentUriUsingTree(treeUri,
@@ -136,7 +128,7 @@ final class SaveTransfer {
             Uri profileDir = createDir(out, t.getParentFile().getName());
             copyOut(t, createDir(profileDir, TITLE_ID));
         }
-        return "Exported " + files + " save file(s) to HellsGate-saves-" + stamp + ".";
+        return "Arquivos exportados: " + files + " em HellsGate-saves-" + stamp + ".";
     }
 
     // --- import helpers ---------------------------------------------------------------------
@@ -177,13 +169,13 @@ final class SaveTransfer {
         for (String[] c : list(dirId)) {
             File out = new File(target, sanitize(c[1]));
             if (isDir(c)) {
-                if (!out.isDirectory() && !out.mkdirs()) throw new IOException("Cannot create " + out);
+                if (!out.isDirectory() && !out.mkdirs()) throw new IOException("Falha ao criar " + out);
                 copyIn(c[0], out);
             } else {
                 Uri uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, c[0]);
                 try (InputStream in = resolver.openInputStream(uri);
                      OutputStream os = new FileOutputStream(out)) {
-                    if (in == null) throw new IOException("Cannot read " + c[1]);
+                    if (in == null) throw new IOException("Falha ao ler " + c[1]);
                     pipe(in, os);
                 }
                 files++;
@@ -195,7 +187,7 @@ final class SaveTransfer {
         Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirId);
         List<String[]> out = new ArrayList<>();
         try (Cursor cursor = resolver.query(childrenUri, COLUMNS, null, null, null)) {
-            if (cursor == null) throw new IOException("Cannot list the selected folder");
+            if (cursor == null) throw new IOException("Falha ao listar a pasta selecionada");
             while (cursor.moveToNext()) {
                 out.add(new String[] {cursor.getString(0), cursor.getString(1), cursor.getString(2)});
             }
@@ -212,7 +204,7 @@ final class SaveTransfer {
     private Uri createDir(Uri parent, String name) throws IOException {
         Uri uri = DocumentsContract.createDocument(resolver, parent,
                 DocumentsContract.Document.MIME_TYPE_DIR, name);
-        if (uri == null) throw new IOException("Cannot create folder " + name);
+        if (uri == null) throw new IOException("Falha ao criar a pasta " + name);
         return uri;
     }
 
@@ -225,10 +217,10 @@ final class SaveTransfer {
             } else {
                 Uri doc = DocumentsContract.createDocument(resolver, target,
                         "application/octet-stream", f.getName());
-                if (doc == null) throw new IOException("Cannot create " + f.getName());
+                if (doc == null) throw new IOException("Falha ao criar " + f.getName());
                 try (InputStream in = new FileInputStream(f);
                      OutputStream os = resolver.openOutputStream(doc)) {
-                    if (os == null) throw new IOException("Cannot write " + f.getName());
+                    if (os == null) throw new IOException("Falha ao gravar " + f.getName());
                     pipe(in, os);
                 }
                 files++;
@@ -245,7 +237,7 @@ final class SaveTransfer {
     private static String sanitize(String name) throws IOException {
         if (name == null || name.isEmpty() || name.equals(".") || name.equals("..")
                 || name.indexOf('/') >= 0 || name.indexOf('\0') >= 0) {
-            throw new IOException("Unsafe file name in save folder: " + name);
+            throw new IOException("Nome de arquivo inválido: " + name);
         }
         return name;
     }

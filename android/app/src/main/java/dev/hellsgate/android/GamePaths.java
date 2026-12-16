@@ -80,7 +80,13 @@ final class GamePaths {
         return aspect > 16.0 / 9.0 + 0.01 ? aspect : 0.0;
     }
 
+    static boolean hasBootFiles(File folder) {
+        File executable = new File(folder, "default.xex");
+        File update = new File(folder, "default.xexp");
+        return executable.isFile() && executable.length() > 0 && update.isFile() && update.length() > 0;
+    }
+
     static boolean isGameImported(Context context) {
-        return new File(game(context), "default.xex").isFile();
+        return hasBootFiles(game(context));
     }
 }

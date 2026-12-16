@@ -50,6 +50,10 @@ final class GameImporter {
 
     private final ContentResolver resolver;
     private final Uri treeUri;
+    private final byte[] buffer = new byte[1 << 20];
+    private long lastUpdate;
+    private AtomicBoolean cancel;
+    private boolean foundExecutable;
 
     private GameImporter(Context context, Uri treeUri) {
         this.resolver = context.getContentResolver();
@@ -63,51 +67,56 @@ final class GameImporter {
 
     private void run(File destination, Progress progress, AtomicBoolean cancelled)
             throws IOException {
+        cancel = cancelled;
         String rootId = DocumentsContract.getTreeDocumentId(treeUri);
         String gameRootId = findGameRoot(rootId, 0);
         if (gameRootId == null) {
-            throw new IOException("default.xex was not found in the selected folder. Pick the "
-                    + "extracted game folder (not the ISO).");
+            throw new IOException(foundExecutable
+                    ? "Falta default.xexp (TU2) junto de default.xex."
+                    : "Escolha a pasta extraída com default.xex e default.xexp (TU2).");
         }
 
         long total = measure(gameRootId);
 
         File parent = destination.getParentFile();
         if (parent == null) {
-            throw new IOException("Invalid destination");
+            throw new IOException("Destino inválido");
         }
         File staging = new File(parent, destination.getName() + ".importing");
+        File previous = new File(parent, destination.getName() + ".previous");
+        DirectorySwap.recover(destination, previous);
         deleteRecursively(staging);
+        if (parent.getUsableSpace() > 0 && total > parent.getUsableSpace()) {
+            throw new IOException("Espaço insuficiente para copiar " + (total >> 20) + " MB");
+        }
         if (!staging.mkdirs()) {
-            throw new IOException("Cannot create " + staging);
+            throw new IOException("Falha ao criar " + staging);
         }
 
         long[] copied = {0};
         try {
             copyDirectory(gameRootId, staging, total, copied, progress, cancelled);
+            if (cancelled.get()) throw new IOException("Importação cancelada");
+            if (!GamePaths.hasBootFiles(staging)) throw new IOException("Arquivos de inicialização incompletos");
+            deleteRecursively(previous);
+            DirectorySwap.commit(staging, destination, previous);
+            deleteRecursively(previous);
         } catch (IOException | RuntimeException e) {
             deleteRecursively(staging);
             throw e;
         }
-        if (cancelled.get()) {
-            deleteRecursively(staging);
-            throw new IOException("Import cancelled");
-        }
-
-        deleteRecursively(destination);
-        if (!staging.renameTo(destination)) {
-            throw new IOException("Cannot move imported files into place");
-        }
     }
 
-    /** Returns the id of the directory that directly contains default.xex, or null. */
     private String findGameRoot(String directoryId, int depth) throws IOException {
         List<Entry> children = list(directoryId);
+        boolean exe = false, update = false;
         for (Entry child : children) {
-            if (!child.directory && child.name.equalsIgnoreCase("default.xex")) {
-                return directoryId;
-            }
+            if (child.directory) continue;
+            exe |= "default.xex".equalsIgnoreCase(child.name);
+            update |= "default.xexp".equalsIgnoreCase(child.name);
         }
+        foundExecutable |= exe;
+        if (exe && update) return directoryId;
         if (depth >= MAX_SEARCH_DEPTH) {
             return null;
         }
@@ -137,10 +146,13 @@ final class GameImporter {
                 return;
             }
             String safeName = sanitize(child.name);
+            if ("default.xex".equalsIgnoreCase(safeName)) safeName = "default.xex";
+            if ("default.xexp".equalsIgnoreCase(safeName)) safeName = "default.xexp";
             File out = new File(target, safeName);
+            if (out.exists()) throw new IOException("Nome duplicado: " + safeName);
             if (child.directory) {
                 if (!out.isDirectory() && !out.mkdirs()) {
-                    throw new IOException("Cannot create " + out);
+                    throw new IOException("Falha ao criar " + out);
                 }
                 copyDirectory(child.documentId, out, total, copied, progress, cancelled);
             } else {
@@ -152,12 +164,11 @@ final class GameImporter {
     private void copyFile(Entry entry, File out, long total, long[] copied, Progress progress,
                           AtomicBoolean cancelled) throws IOException {
         Uri documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, entry.documentId);
-        byte[] buffer = new byte[1 << 20];
-        long lastReport = copied[0];
+        long before = copied[0];
         try (InputStream in = resolver.openInputStream(documentUri);
              OutputStream os = new FileOutputStream(out)) {
             if (in == null) {
-                throw new IOException("Cannot read " + entry.name);
+                throw new IOException("Falha ao ler " + entry.name);
             }
             int read;
             while ((read = in.read(buffer)) > 0) {
@@ -166,21 +177,25 @@ final class GameImporter {
                 }
                 os.write(buffer, 0, read);
                 copied[0] += read;
-                if (copied[0] - lastReport >= (8L << 20)) {
-                    lastReport = copied[0];
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (now - lastUpdate >= 120) {
+                    lastUpdate = now;
                     progress.onProgress(copied[0], total, entry.name);
                 }
             }
         }
-        progress.onProgress(copied[0], total, entry.name);
+        if (entry.size >= 0 && copied[0] - before != entry.size) {
+            throw new IOException("Cópia incompleta de " + entry.name);
+        }
     }
 
     private List<Entry> list(String directoryId) throws IOException {
+        if (cancel.get()) throw new IOException("Importação cancelada");
         Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, directoryId);
         List<Entry> entries = new ArrayList<>();
         try (Cursor cursor = resolver.query(childrenUri, COLUMNS, null, null, null)) {
             if (cursor == null) {
-                throw new IOException("Cannot list the selected folder");
+                throw new IOException("Falha ao listar a pasta selecionada");
             }
             while (cursor.moveToNext()) {
                 String mime = cursor.getString(2);
@@ -196,7 +211,7 @@ final class GameImporter {
     private static String sanitize(String name) throws IOException {
         if (name == null || name.isEmpty() || name.equals(".") || name.equals("..")
                 || name.indexOf('/') >= 0 || name.indexOf('\0') >= 0) {
-            throw new IOException("Unsafe file name in game folder: " + name);
+            throw new IOException("Nome de arquivo inválido: " + name);
         }
         return name;
     }

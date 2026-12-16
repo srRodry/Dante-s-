@@ -1,17 +1,125 @@
-# Android port (preview)
+# Hell’s Gate para Android · Pixel Code
 
-arm64-v8a, minSdk 29, Vulkan 1.1. Tested on a Snapdragon 8 Elite (Adreno 830). Uses the SDK's
-Xenos Vulkan plugin (`librexgpu-xenos.so`); the Windows-only native renderer is off.
+Versão de teste 0.8.8-pixel.1, código 13. Android 10 ou superior, ARM64, Vulkan 1.1.
+O pacote `dev.pixelcode.hellsgate` pode coexistir com o original. Cada instalação tem seus
+próprios arquivos, saves, configurações e caches. O aplicativo não contém a mídia do jogo.
 
-## Build
+## Primeiro uso
 
-1. Clone ReXGlue SDK v0.10.0 into `thirdparty/rexglue-sdk`, then apply
-   `patches/sdk/rexglue-sdk-v0.10.0.patch` followed by `patches/sdk/rexglue-sdk-android.patch`.
+1. Extraia sua cópia de Xbox 360. Coloque `default.xex` e o TU2 `default.xexp` na mesma pasta.
+2. Em **Início → Importar jogo**, escolha a pasta extraída. O importador verifica a presença
+   e o tamanho dos dois arquivos. A validação do título e da atualização fica a cargo do runtime.
+3. Para migrar o progresso, exporte os saves do outro aplicativo. Em **Arquivos → Importar saves**
+   selecione a pasta com o diretório `454108CF`. Arquivos STFS avulsos precisam ser extraídos.
+4. Toque em **Jogar**. O controle virtual pode ser ocultado. Controles físicos continuam disponíveis.
+
+## Perfis
+
+| Perfil | Resolução interna | Meta | Compiladores Vulkan | Ampliação |
+| --- | --- | --- | --- | --- |
+| Estável, inicial | 960 × 540 | 30 FPS | 2 | Bilinear |
+| Desempenho | 800 × 450 | 60 FPS | 3 | Bilinear |
+| Qualidade | 1280 × 720 | 30 FPS | 3 | SGSR |
+| Original | 1280 × 720 | 60 FPS | Automático | Bilinear |
+
+Os nomes representam objetivos. A taxa observada depende da cena, do driver e do aparelho.
+O perfil Original reproduz as configurações de vídeo da base usando o mesmo runtime modificado.
+A escolha de um perfil desativa os dois ajustes experimentais. A seleção do driver é independente.
+O modo de 30 FPS altera a simulação e pode tornar os menus mais lentos. A preferência de tela
+a 60 Hz é uma sugestão ao Android em painéis que oferecem esse modo na mesma resolução.
+
+Em **Desempenho** há ajustes manuais de 360p a 720p, proporção, nitidez SGSR, número de threads,
+contador de FPS e driver. O SGSR 2 recebe histórico limitado, sem vetores de movimento ou
+profundidade. Use apenas pacotes de driver confiáveis. É possível alternar entre o driver
+importado e o do sistema sem apagar a biblioteca. O jogo roda no processo privado `:game`.
+Ao encerrar a atividade, o processo de jogo termina para reinicializar SDL e o carregador
+Vulkan na próxima partida. O launcher permanece em um processo separado.
+
+## Medição
+
+**Diagnóstico → Exportar diagnóstico ZIP** grava o resumo, o log atual do SDK quando disponível
+e o registro Android da sessão se ele continuar em Downloads. Nenhum arquivo de jogo, cache ou
+save é incluído. Os logs podem revelar identificadores de hardware e caminhos locais.
+O logcat e a análise por thread só são ativados pela opção de diagnóstico.
+
+O plugin registra `PIXEL guest` no ponto de troca de quadros. Cada linha resume uma janela
+de pelo menos cinco segundos, com FPS do jogo, resolução do buffer, pior intervalo, P95, P99
+e quantidade de intervalos acima de 50 ms. Os percentis são arredondados para cima em
+milissegundos e saturam em 1000 ms. O máximo conserva a duração integral. Não representam
+leituras do painel. Pausas, carregamentos e compilações também entram na medição.
+`PIXEL Vulkan pipeline workers` informa quantas threads foram criadas. O perfil e o driver
+solicitado estão no log Android. Confira a carga real ou o retorno ao sistema no log do SDK.
+
+### Protocolo para comparar desempenho
+
+- Faça uma passagem de aquecimento de cache e depois repita o mesmo trecho de combate por dez
+  minutos. Use o mesmo driver e o mesmo estado térmico inicial. Desligue os dois diagnósticos
+  avançados e mantenha brilho e modo de energia constantes.
+- Para isolar o efeito da resolução, compare 720p e 540p com a mesma meta e a mesma quantidade
+  de threads. Para avaliar as mudanças nativas, compare a base pública e o perfil Original.
+- Exporte um ZIP por rodada. Compare janelas dos dois minutos finais com as dos dois primeiros,
+  incluindo P95, P99, intervalos acima de 50 ms, interrupções de áudio e estado térmico.
+  Observe sombras, transparências, vídeos e sincronização do áudio. A tela inicial não é benchmark.
+
+## Build the test APK on Linux
+
+Requirements include JDK 21, Python 3, CMake 3.25+, Ninja, Android SDK platform 35, build tools
+35.0.0 and NDK r28c. Set `ANDROID_HOME` and `ANDROID_NDK_HOME`. Run from the repository root.
+The first block prepares a **fresh** SDK checkout. For an existing checkout, apply only missing
+patches in the listed order.
+
+```bash
+sdk=thirdparty/rexglue-sdk
+git clone --branch v0.10.0 --depth 1 https://github.com/rexglue/rexglue-sdk.git "$sdk"
+git -C "$sdk" submodule update --init --depth 1 --jobs 4 -- \
+  thirdparty/{cli11,libmspack,FFmpeg,tomlplusplus,simde,xxHash,spdlog,fmt,utfcpp,imgui,sdl3,vulkan-headers,vulkan-memory-allocator,spirv-headers,spirv-tools,glslang,o1heap,inja}
+for patch in rexglue-sdk-v0.10.0 rexglue-sdk-android rexglue-sdk-pixel-android; do
+  git -C "$sdk" apply "$PWD/patches/sdk/$patch.patch"
+done
+```
+
+Use the [upstream ARM64 0.8.8-beta package](https://github.com/florinp93/hells-gate-recomp/releases/tag/v0.8.8-beta)
+as input. The build verifies its SHA-256, keeps the original `libmain.so`, shared C++ runtime
+and three driver hook libraries, and rebuilds the SDK runtime, Xenos/Vulkan, SDL3, diagnostics
+helper and Java launcher. The unchanged main library still has the old 2 ms FPS sampler.
+Only a fresh game code generation and full build below remove that sampler. The newer event
+measurements in the GPU plugin work in both builds.
+
+```bash
+bash android/build-pixel.sh /path/to/HellsGate-0.8.8-beta-android-arm64.apk
+```
+
+The signed test APK and its local development key are written under `out/pixel-test/`.
+Keep the test key private and reuse it for local updates. Do not use it for production.
+No game files, SDK checkout, signing key or APK belongs in Git.
+
+## Tests
+
+```bash
+mkdir -p out
+g++ -O2 -std=c++20 -Ithirdparty/rexglue-sdk/include android/tests/pixel_gpu_test.cpp -o out/pixel-gpu-test
+out/pixel-gpu-test
+# Python dependencies for the NEON check are unicorn and pyelftools.
+python3 android/tests/check_arm.py
+g++ -O3 -march=native -std=c++20 -Ithirdparty/rexglue-sdk/include android/tests/pixel_bench.cpp -o out/pixel-bench
+out/pixel-bench
+(cd android && gradle testDebugUnitTest)
+```
+
+The launcher tests use Robolectric with synthetic files. The C++ tests compare packed constants
+and vertex fetch masks to scalar references. The NEON test executes ARM64 code with an unmapped
+guard page. The microbenchmark compares CPU time per 64-bit constant mask. Dense and grouped
+masks improved on the development x86-64 host. Sparse inputs showed overhead in the nanosecond
+range. Neither the benchmark nor virtual Android tests establish hardware FPS or temperature.
+
+## Full build with regenerated game code
+
+1. Prepare the patched SDK as above. Use a separate host build of the SDK for code generation.
 2. Build the host (Linux) SDK and run codegen with your own game files, as in the main README.
    The game must be the title-update image: put `default.xexp` (TU2) next to `default.xex`
    before codegen. Then run `patches/generated/apply_generated_patches.py` and
    `patches/generated/drop_out_of_range_mappings.py`.
-3. Cross-compile with NDK r27c:
+3. Cross-compile with NDK r28c:
    `-DCMAKE_TOOLCHAIN_FILE=<ndk>/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a
    -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_shared -DDANTESINFERNO_NATIVE_RENDERER=OFF
    -DDANTESINFERNO_BUILD_LAUNCHER=OFF -DDANTESINFERNO_FIDELITYFX=OFF -DREXGLUE_ENABLE_TRACY=OFF
@@ -27,31 +135,10 @@ Xenos Vulkan plugin (`librexgpu-xenos.so`); the Windows-only native renderer is 
    `<dir>/arm64-v8a/`, then in `android/` run
    `gradle assembleDebug -PnativeLibs=<dir> -PsdlJava=<SDL>/android-project/app/src/main/java`.
 
-## Use
 
-- Extract your disc on a PC, copy the folder (with `default.xex` and `default.xexp`) to the phone,
-  then tap **Import game folder**.
-- **Import saves** copies saves from the PC build's `Documents\dantes_inferno` or Xenia's `content`
-  folder (anything containing a `454108CF` folder). **Export saves** backs them up.
-- On-screen touch controller (Xbox layout) with a hide/show toggle; physical gamepads also work.
-- Launcher options: FPS counter, 30 fps lock, aspect ratio, upscaler, experimental render passes,
-  experimental fast memory tracking (known to cause graphics glitches), and a diagnostics profiler.
-- Upscaler: the game draws 720p; Bilinear stretches it, SGSR (Snapdragon Game Super Resolution 1)
-  sharpens edges in one pass, and SGSR 2 adds temporal accumulation. The presenter has no depth,
-  motion vectors or camera jitter, so SGSR 2 here runs with zero motion and a strictly clamped
-  history: it steadies edges but can't recover extra detail the way it does in engines that jitter.
-- The game always draws at its own 1280x720. (`--render_resolution`, a hook in the game's
-  display-mode init, can lower it, but on a Snapdragon 8 Gen 2 960x540 only cut GPU time by about
-  12%, so the launcher no longer offers it.)
-- GPU driver: **Import driver (.zip)** loads a custom Vulkan driver such as Mesa Turnip (Adreno 6xx
-  to 8xx) in place of the system driver, using
-  [libadrenotools](https://github.com/bylaws/libadrenotools) (vendored in
-  `thirdparty/libadrenotools`); no root needed. It takes the driver zips published for Android
-  emulators (a `meta.json` naming the `.so`), a zip with one `.so`, or a bare `.so`. The driver is
-  copied to internal storage and passed as `--vulkan_custom_driver`. If it fails to load, the game
-  logs it and uses the system driver; if it loads but misbehaves, tap **Use system driver**.
+## Créditos
 
-## Known issues
-
-- Heavy scenes run at 20–30 fps; the phone heats up during long sessions.
-- Occasional audio crackling (the game's audio thread is CPU-heavy).
+O projeto deriva de [Hell’s Gate](https://github.com/florinp93/hells-gate-recomp) de florinp93.
+Usa ReXGlue, Xenos, SDL3 e libadrenotools. A fonte Cinzel foi distribuída com a
+[licença OFL](app/src/main/assets/OFL.txt). A ilustração da tela inicial é gerada em Canvas
+e não exige texturas do jogo.

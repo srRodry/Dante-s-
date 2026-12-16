@@ -25,10 +25,12 @@ import java.util.Locale;
 
 /**
  * Writes a live diagnostic log to Download/HellsGate/ (visible in the Files app): device info,
- * why the previous run ended, this app's logcat, native stdout/stderr, Java and native crashes.
+ * why the previous run ended, opt-in logcat, native stdout/stderr, Java and native crashes.
  */
 final class DiagLog {
     private static FileOutputStream out;
+    private static volatile boolean running;
+    private static Process logcat;
     private static ParcelFileDescriptor pfd;
     static String displayPath = "(log unavailable)";
 
@@ -49,6 +51,18 @@ final class DiagLog {
             pfd = cr.openFileDescriptor(uri, "w");
             out = new FileOutputStream(pfd.getFileDescriptor());
             displayPath = "Download/HellsGate/" + name;
+            // Only the game process writes the pointer. The launcher reads
+            // it from disk even if Android killed the runtime during play.
+            android.util.AtomicFile pointer = sessionPointer(ctx);
+            FileOutputStream dest = null;
+            try {
+                dest = pointer.startWrite();
+                dest.write(uri.toString().getBytes(StandardCharsets.UTF_8));
+                pointer.finishWrite(dest);
+            } catch (java.io.IOException e) {
+                pointer.failWrite(dest);
+                line("Log reference unavailable: " + e);
+            }
         } catch (Throwable t) {
             displayPath = "(log unavailable: " + t + ")";
             return;
@@ -92,23 +106,71 @@ final class DiagLog {
             if (prev != null) prev.uncaughtException(thread, e);
         });
 
-        Thread t = new Thread(DiagLog::pumpLogcat, "diag-logcat");
-        t.setDaemon(true);
-        t.start();
-
-        profilerEnabled = GamePaths.prefs(ctx).getBoolean("profiler", false);
-        line("Profiler " + (profilerEnabled ? "enabled" : "disabled"));
-        final android.os.PowerManager pm =
-                (android.os.PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+        final android.os.PowerManager pm = ctx.getSystemService(android.os.PowerManager.class);
         Thread perf = new Thread(() -> perfLoop(pm), "diag-perf");
         perf.setDaemon(true);
         perf.start();
+    }
 
-        // The SDK's own log file (app storage) is copied into this log as it grows.
-        final java.io.File sdkLog = new java.io.File(GamePaths.root(ctx), "logs/dantes_inferno.log");
-        Thread tail = new Thread(() -> tailFile(sdkLog), "diag-sdklog");
-        tail.setDaemon(true);
-        tail.start();
+    private static android.util.AtomicFile sessionPointer(Context c) {
+        return new android.util.AtomicFile(new java.io.File(c.getFilesDir(), "last-game-log.uri"));
+    }
+
+    static synchronized void startSession(boolean detailed) {
+        if (out == null || running) return;
+        running = true;
+        profilerEnabled = detailed;
+        line("Profiler " + (profilerEnabled ? "enabled" : "disabled"));
+        if (profilerEnabled) {
+            Thread t = new Thread(DiagLog::pumpLogcat, "diag-logcat");
+            t.setDaemon(true);
+            t.start();
+        }
+    }
+
+    static synchronized void stopSession() {
+        running = false;
+        profilerEnabled = false;
+        if (logcat != null) logcat.destroy();
+        logcat = null;
+    }
+
+    static void export(Context c, Uri destination) throws java.io.IOException {
+        try (java.io.OutputStream raw = c.getContentResolver().openOutputStream(destination, "w")) {
+            if (raw == null) throw new java.io.IOException("Destino indisponível");
+            try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
+                    new java.io.BufferedOutputStream(raw))) {
+                zip.setLevel(1);
+                byte[] block = new byte[65536];
+                java.io.File sdkLog = SessionReport.file(c);
+                if (sdkLog.isFile()) {
+                    try (java.io.FileInputStream input = new java.io.FileInputStream(sdkLog)) {
+                        append(zip, "dantes_inferno.log", input, block);
+                    }
+                }
+                java.io.InputStream deviceLog = null;
+                try {
+                    Uri uri = Uri.parse(new String(sessionPointer(c).readFully(), StandardCharsets.UTF_8));
+                    if ("content".equals(uri.getScheme()) && MediaStore.AUTHORITY.equals(uri.getAuthority())) {
+                        deviceLog = c.getContentResolver().openInputStream(uri);
+                    }
+                } catch (java.io.IOException | SecurityException ignored) { /* user removed the log */ }
+                if (deviceLog != null) {
+                    try (java.io.InputStream input = deviceLog) { append(zip, "android.txt", input, block); }
+                }
+                zip.putNextEntry(new java.util.zip.ZipEntry("resumo.txt"));
+                zip.write(SessionReport.read(c).getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+    }
+
+    private static void append(java.util.zip.ZipOutputStream zip, String name, java.io.InputStream input,
+                               byte[] block) throws java.io.IOException {
+        zip.putNextEntry(new java.util.zip.ZipEntry(name));
+        int n;
+        while ((n = input.read(block)) != -1) zip.write(block, 0, n);
+        zip.closeEntry();
     }
 
     private static void previousExits(Context ctx) {
@@ -149,8 +211,12 @@ final class DiagLog {
         try {
             // Info and up: framework Debug/Verbose tags (InputTransport logs every touch sample,
             // InputMethodManager every input event) filled 95% of the file otherwise.
-            Process p = new ProcessBuilder("logcat", "-v", "threadtime", "*:I")
-                    .redirectErrorStream(true).start();
+            Process p;
+            synchronized (DiagLog.class) {
+                if (!running || !profilerEnabled || logcat != null) return;
+                logcat = p = new ProcessBuilder("logcat", "--pid=" + android.os.Process.myPid(),
+                        "-v", "threadtime", "*:I").redirectErrorStream(true).start();
+            }
             BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
             String s;
             while ((s = r.readLine()) != null) {
@@ -178,6 +244,15 @@ final class DiagLog {
                 Thread.sleep(5000);
             } catch (InterruptedException e) {
                 return;
+            }
+            if (!running || !profilerEnabled) {
+                if (running) {
+                    line("PIXEL thermal=" + (pm == null ? -1 : pm.getCurrentThermalStatus())
+                            + " native_heap_mb=" + (android.os.Debug.getNativeHeapAllocatedSize() >> 20));
+                }
+                prev.clear();
+                prevWall = System.nanoTime();
+                continue;
             }
             java.util.Map<String, Long> cur = new java.util.HashMap<>();
             java.util.Map<String, Long> curSys = new java.util.HashMap<>();
@@ -316,60 +391,7 @@ final class DiagLog {
 
     private static native void profileThread(int tid, int ms);
 
-    private static void tailFile(java.io.File f) {
-        long offset = f.exists() ? f.length() : 0;
-        // The previous run's SDK log is complete on disk: copy its end first.
-        if (offset > 0) {
-            try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
-                long start = Math.max(0, offset - 256 * 1024);
-                r.seek(start);
-                byte[] prev = new byte[(int) (offset - start)];
-                r.readFully(prev);
-                line("--- previous run SDK log (last " + prev.length + " bytes of " + f + ") ---");
-                synchronized (DiagLog.class) {
-                    if (out != null) out.write(prev);
-                }
-                line("--- end previous run SDK log; live SDK log follows ---");
-            } catch (Throwable t) {
-                line("previous SDK log unreadable: " + t);
-            }
-        }
-        byte[] buf = new byte[16384];
-        java.io.ByteArrayOutputStream partial = new java.io.ByteArrayOutputStream();
-        while (true) {
-            try {
-                if (f.exists()) {
-                    if (f.length() < offset) offset = 0;  // truncated or rotated
-                    try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
-                        r.seek(offset);
-                        int n;
-                        while ((n = r.read(buf)) > 0) {
-                            if (!overCap()) {
-                                synchronized (DiagLog.class) {
-                                    if (out != null) out.write(buf, 0, n);
-                                }
-                                bulkBytes += n;
-                            } else {
-                                filterTail(buf, n, partial);
-                            }
-                            offset += n;
-                        }
-                    }
-                }
-                Thread.sleep(50);
-            } catch (InterruptedException e) {
-                return;
-            } catch (Throwable ignored) {
-                try { Thread.sleep(500); } catch (InterruptedException e) { return; }
-            }
-        }
-    }
-
-    /**
-     * Logcat and the SDK log copy stop being copied in full past this size; after that only
-     * error/critical lines get through. Crash traces from the native handler go to fd 2 directly
-     * and are never capped.
-     */
+    // Read the SDK log only on explicit export. No live 50 ms polling loop.
     private static final long BULK_CAP = 64L << 20;
     private static volatile long bulkBytes;
     private static volatile boolean capNoted;
@@ -387,21 +409,6 @@ final class DiagLog {
     private static void bulk(String s) {
         bulkBytes += s.length() + 1;
         line(s);
-    }
-
-    /** Past the cap: copy only complete SDK log lines tagged [error] or [critical]. */
-    private static void filterTail(byte[] buf, int n, java.io.ByteArrayOutputStream partial) {
-        int start = 0;
-        for (int i = 0; i < n; i++) {
-            if (buf[i] != '\n') continue;
-            partial.write(buf, start, i - start);
-            String l = new String(partial.toByteArray(), StandardCharsets.UTF_8);
-            partial.reset();
-            if (l.contains("] [error] [") || l.contains("] [critical] [")) line(l);
-            start = i + 1;
-        }
-        partial.write(buf, start, n - start);
-        if (partial.size() > 65536) partial.reset();  // runaway line without a newline
     }
 
     static synchronized void line(String s) {

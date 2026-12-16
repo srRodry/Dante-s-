@@ -47,7 +47,7 @@ public class TouchControlsView extends View {
             return dx * dx + dy * dy <= r * r * 1.35f;
         }
         abstract void down(float x, float y);
-        void move(float x, float y) {}
+        boolean move(float x, float y) { return false; }
         abstract void up();
         abstract void draw(Canvas c);
     }
@@ -96,12 +96,15 @@ public class TouchControlsView extends View {
             kx = ky = 0;
             send();
         }
-        @Override void move(float x, float y) {
+        @Override boolean move(float x, float y) {
             float dx = x - ox, dy = y - oy;
             float len = (float) Math.hypot(dx, dy);
             if (len > r) { dx = dx / len * r; dy = dy / len * r; }
+            if (kx == dx && ky == dy) return false;
+            if (kx != dx) TouchBridge.axis(DEVICE_ID, axisX, clamp(dx / r));
+            if (ky != dy) TouchBridge.axis(DEVICE_ID, axisY, clamp(dy / r));
             kx = dx; ky = dy;
-            send();
+            return true;
         }
         @Override void up() {
             kx = ky = 0;
@@ -279,11 +282,12 @@ public class TouchControlsView extends View {
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
+                boolean changed = false;
                 for (int i = 0; i < e.getPointerCount(); i++) {
                     Control c = active.get(e.getPointerId(i));
-                    if (c != null) c.move(e.getX(i), e.getY(i));
+                    if (c != null) changed |= c.move(e.getX(i), e.getY(i));
                 }
-                invalidate();
+                if (changed) postInvalidateOnAnimation();
                 return true;
             }
             case MotionEvent.ACTION_UP:
@@ -306,11 +310,14 @@ public class TouchControlsView extends View {
         }
     }
 
-    private void releaseAll() {
+    static synchronized void resetRegistration() { registered = false; }
+
+    void releaseAll() {
         for (Control c : active.values()) {
             c.pointer = -1;
             c.up();
         }
         active.clear();
+        invalidate();
     }
 }

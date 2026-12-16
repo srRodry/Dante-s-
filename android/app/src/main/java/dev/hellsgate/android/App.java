@@ -6,6 +6,7 @@ public class App extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
-        DiagLog.init(this);
+        // The launcher doesn't need the native signal handler or a log file.
+        if (getProcessName().equals(getPackageName() + ":game")) DiagLog.init(this);
     }
 }

@@ -1,5 +1,8 @@
 <h1 align="center">Hell's Gate</h1>
 
+**Android · Pixel Code** — [Launcher, perfis, compilação e testes ARM64](android/README.md).
+Esta branch usa o backend Xenos/Vulkan no Android. As instruções para PC continuam abaixo.
+
 <p align="center">
   <strong>Dante's Inferno (Xbox 360), statically recompiled to run natively on PC.</strong>
 </p>

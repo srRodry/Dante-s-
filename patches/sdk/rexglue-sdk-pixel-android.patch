@@ -1,0 +1,709 @@
+diff --git a/include/rex/graphics/pixel_gpu.h b/include/rex/graphics/pixel_gpu.h
+new file mode 100644
+index 0000000..20a2b8e
+--- /dev/null
++++ b/include/rex/graphics/pixel_gpu.h
+@@ -0,0 +1,114 @@
++#pragma once
++
++#include <algorithm>
++#include <array>
++#include <bit>
++#include <cstdint>
++#include <cstring>
++#if defined(__aarch64__)
++#include <arm_neon.h>
++#endif
++
++namespace rex::graphics::pixel {
++
++// The fetch bitmap contains three 32-bit words. Residency uses two 64-bit words.
++inline uint32_t PendingFetches(uint32_t used, unsigned word, const uint64_t* resident) {
++  const uint32_t ready = uint32_t(resident[word >> 1] >> ((word & 1) * 32));
++  return used & ~ready;
++}
++
++// Pack only live float4 registers, in the original ascending order. Keep a
++// fixed-size copy for sparse constants. Dense runs share one copy and scan.
++inline uint8_t* PackConstants(uint8_t* dst, const uint32_t* src, uint64_t bits) {
++  if (!bits) return dst;
++  // Two intersecting pairs separated by two positions form a run of four.
++  // Avoid testing run length per register when the mask is sparse.
++  const uint64_t pairs = bits & (bits >> 1);
++  if (!(pairs & (pairs >> 2))) {
++    while (bits) {
++      std::memcpy(dst, src + std::countr_zero(bits) * 4, 16);
++      bits &= bits - 1;
++      dst += 16;
++    }
++    return dst;
++  }
++  while (bits) {
++    const unsigned first = std::countr_zero(bits);
++    const uint64_t shifted = bits >> first;
++    const uint32_t* start = src + first * 4;
++    if ((shifted & 15) == 15) {
++      const unsigned run = std::countr_one(shifted);
++      std::memcpy(dst, start, run * 16);
++      dst += run * 16;
++      // Clear this entire run without shifting by 64 for a full word.
++      bits &= bits + (uint64_t{1} << first);
++    } else {
++      std::memcpy(dst, start, 16);
++      dst += 16;
++      bits &= bits - 1;
++    }
++  }
++  return dst;
++}
++
++#if defined(__aarch64__)
++// Consume only complete 64-byte groups. The existing vector/scalar tail
++// handles the remainder without reading past the guest allocation.
++inline bool Scan64(const uint16_t*& src, uint32_t& count, uint16_t reset) {
++  const uint16x8_t key = vdupq_n_u16(reset);
++  while (count >= 32) {
++    auto a = vceqq_u16(vld1q_u16(src), key);
++    auto b = vceqq_u16(vld1q_u16(src + 8), key);
++    auto c = vceqq_u16(vld1q_u16(src + 16), key);
++    auto d = vceqq_u16(vld1q_u16(src + 24), key);
++    if (vmaxvq_u16(vorrq_u16(vorrq_u16(a, b), vorrq_u16(c, d)))) return true;
++    src += 32;
++    count -= 32;
++  }
++  return false;
++}
++
++inline bool Scan64(const uint32_t*& src, uint32_t& count, uint32_t reset, uint32_t mask) {
++  const uint32x4_t key = vdupq_n_u32(reset);
++  const uint32x4_t keep = vdupq_n_u32(mask);
++  while (count >= 16) {
++    auto a = vceqq_u32(vandq_u32(vld1q_u32(src), keep), key);
++    auto b = vceqq_u32(vandq_u32(vld1q_u32(src + 4), keep), key);
++    auto c = vceqq_u32(vandq_u32(vld1q_u32(src + 8), keep), key);
++    auto d = vceqq_u32(vandq_u32(vld1q_u32(src + 12), keep), key);
++    if (vmaxvq_u32(vorrq_u32(vorrq_u32(a, b), vorrq_u32(c, d)))) return true;
++    src += 16;
++    count -= 16;
++  }
++  return false;
++}
++#endif
++
++// Elapsed time between guest swaps, not physical display refreshes. The final
++// bucket includes stalls >= 1000 ms. Worst time stays unbounded.
++struct FrameWindow {
++  std::array<uint32_t, 1001> histogram{};
++  uint32_t frames = 0;
++  uint32_t slow = 0;
++  uint64_t total_us = 0;
++  uint64_t worst_us = 0;
++
++  void Add(uint64_t us) {
++    ++histogram[std::min<uint64_t>((us + 999) / 1000, 1000)];
++    ++frames;
++    total_us += us;
++    worst_us = std::max(worst_us, us);
++    slow += us > 50000;
++  }
++  unsigned Percentile(unsigned pct) const {
++    const uint32_t rank = (frames * pct + 99) / 100;
++    uint32_t sum = 0;
++    for (unsigned i = 0; i < histogram.size(); ++i) {
++      sum += histogram[i];
++      if (sum >= rank) return i;
++    }
++    return 1000;
++  }
++};
++
++}  // namespace rex::graphics::pixel
+diff --git a/src/audio/sdl/sdl_audio_driver.cpp b/src/audio/sdl/sdl_audio_driver.cpp
+index a6bf1be..246213a 100644
+--- a/src/audio/sdl/sdl_audio_driver.cpp
++++ b/src/audio/sdl/sdl_audio_driver.cpp
+@@ -124,15 +124,8 @@ void SDLAudioDriver::SubmitFrame(uint32_t frame_ptr) {
+ 
+   std::memcpy(output_frame, input_frame, frame_samples_ * sizeof(float));
+ 
+-  static uint32_t sdl_submit_count = 0;
+-  if (sdl_submit_count < 10) {
+-    REXAPU_DEBUG("SDLAudioDriver::SubmitFrame: frame_ptr={:08X} queued_count={}", frame_ptr,
+-                 frames_queued_.size() + 1);
+-    sdl_submit_count++;
+-  }
+-
+   {
+-    std::unique_lock<std::mutex> guard(frames_mutex_);
++    std::lock_guard<std::mutex> guard(frames_mutex_);
+     frames_queued_.push(output_frame);
+     PROFILE_BUFFER_QUEUE_DEPTH(static_cast<int64_t>(frames_queued_.size()));
+   }
+@@ -178,19 +171,16 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
+   const StereoFold fold = GetStereoFold();
+   const SurroundMix mix = GetSurroundMix();
+   const float gain = GetOutputGain();
++  const bool muted = REXCVAR_GET(audio_mute);
+   while (additional_amount > 0) {
+-    static uint32_t sdl_callback_count = 0;
+     std::unique_lock<std::mutex> guard(driver->frames_mutex_);
+     if (driver->frames_queued_.empty()) {
++      guard.unlock();
+       if (driver->playing_) {
+         driver->playing_ = false;
+         ++driver->underruns_;
+       }
+       if (driver->underruns_) ++driver->silent_buffers_;
+-      if (sdl_callback_count < 10) {
+-        REXAPU_DEBUG("SDLCallback: no frames queued (silence)");
+-        sdl_callback_count++;
+-      }
+       std::memset(data, 0, len);
+       if (!SDL_PutAudioStreamData(stream, data, len)) {
+         REXAPU_ERROR("SDL_PutAudioStreamData() failed while filling silence: {}", SDL_GetError());
+@@ -201,7 +191,10 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
+       driver->playing_ = true;
+       auto buffer = driver->frames_queued_.front();
+       driver->frames_queued_.pop();
+-      if (REXCVAR_GET(audio_mute)) {
++      // The callback owns this buffer until it returns it to the free
++      // list. Allow the guest worker to submit during mixing and SDL I/O.
++      guard.unlock();
++      if (muted) {
+         std::memset(data, 0, len);
+       } else {
+         switch (driver->sdl_device_channels_) {
+@@ -218,15 +211,17 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
+             break;
+         }
+       }
+-      if (!SDL_PutAudioStreamData(stream, data, len)) {
+-        REXAPU_ERROR("SDL_PutAudioStreamData() failed: {}", SDL_GetError());
+-        driver->frames_unused_.push(buffer);
+-        break;
+-      }
++      const bool queued = SDL_PutAudioStreamData(stream, data, len);
++      guard.lock();
+       driver->frames_unused_.push(buffer);
+-
++      guard.unlock();
++      // A frame was consumed even on device failure. Never leak a permit.
+       auto ret = driver->semaphore_->Release(1, nullptr);
+       assert_true(ret);
++      if (!queued) {
++        REXAPU_ERROR("SDL_PutAudioStreamData() failed: {}", SDL_GetError());
++        break;
++      }
+       additional_amount -= len;
+     }
+   }
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+index 426bbfd..20402d5 100644
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -15,6 +15,7 @@
+ #include <map>
+ #include <string>
+ #include <vector>
++#include <utility>
+ #include <atomic>
+ #include <cinttypes>
+ #include <cmath>
+@@ -25,6 +26,7 @@
+ #include <fmt/format.h>
+ 
+ #include <rex/cvar.h>
++#include <rex/graphics/pixel_gpu.h>
+ #include <rex/dbg.h>
+ #include <rex/perf/counter.h>
+ #include <rex/chrono/clock.h>
+@@ -111,21 +113,28 @@ const char* PacketOpcodeName(uint32_t opcode) {
+   }
+ }
+ 
+-void InventoryAdd(std::string key) {
+-  if (g_inventory.enabled) ++g_inventory.details[std::move(key)];
++template <typename... Args>
++void InventoryAdd(fmt::format_string<Args...> format, Args&&... args) {
++  if (g_inventory.enabled) [[unlikely]] {
++    ++g_inventory.details[fmt::format(format, std::forward<Args>(args)...)];
++  }
+ }
+ 
+ void InventoryTick() {
+   if (++g_inventory.packets_since_check < 1024) return;
+   g_inventory.packets_since_check = 0;
+   bool enabled = REXCVAR_GET(gpu_packet_inventory);
++  if (!enabled) {
++    g_inventory.enabled = false;
++    return;
++  }
+   auto now = std::chrono::steady_clock::now();
+-  if (enabled && !g_inventory.enabled) {
++  if (!g_inventory.enabled) {
+     g_inventory = {};
+     g_inventory.start = now;
+   }
+   g_inventory.enabled = enabled;
+-  if (!enabled || now - g_inventory.start < std::chrono::seconds(10)) return;
++  if (now - g_inventory.start < std::chrono::seconds(10)) return;
+   double seconds = std::chrono::duration<double>(now - g_inventory.start).count();
+   REXGPU_INFO("PM4-INV {:.1f}s: type0={} type1={} type2={} type3={} predicated_skipped={}",
+               seconds, g_inventory.type_counts[0], g_inventory.type_counts[1],
+@@ -521,7 +530,7 @@ void CommandProcessor::WriteRegister(uint32_t index, uint32_t value) {
+       // Enabled - write to address.
+       uint32_t scratch_addr = regs.values[XE_GPU_REG_SCRATCH_ADDR];
+       uint32_t mem_addr = scratch_addr + (scratch_reg * 4);
+-      InventoryAdd(fmt::format("SCRATCH{} -> mem {:08X}", scratch_reg, mem_addr));
++      InventoryAdd("SCRATCH{} -> mem {:08X}", scratch_reg, mem_addr);
+       memory::store_and_swap<uint32_t>(memory_->TranslatePhysical(mem_addr), value);
+     }
+   } else {
+@@ -1077,7 +1086,7 @@ bool CommandProcessor::ExecutePacketType3_INTERRUPT(memory::RingBuffer* reader,
+ 
+   // generate interrupt from the command stream
+   uint32_t cpu_mask = reader->ReadAndSwap<uint32_t>();
+-  InventoryAdd(fmt::format("INTERRUPT cpu_mask={:02X}", cpu_mask));
++  InventoryAdd("INTERRUPT cpu_mask={:02X}", cpu_mask);
+   for (int n = 0; n < 6; n++) {
+     if (cpu_mask & (1 << n)) {
+       if (graphics_system_) {
+@@ -1142,6 +1151,25 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader, ui
+ 
+   ++counter_;
+   swap_counter_.fetch_add(1, std::memory_order_relaxed);
++#if defined(__ANDROID__)
++  // The command processor is the only writer. No polling thread or locks.
++  using namespace std::chrono;
++  static thread_local steady_clock::time_point previous;
++  static thread_local pixel::FrameWindow window;
++  const auto now = steady_clock::now();
++  if (previous != steady_clock::time_point{}) {
++    window.Add(duration_cast<microseconds>(now - previous).count());
++    if (window.total_us >= 5000000) {
++      REXGPU_INFO("PIXEL guest fps={:.1f} frames={} time_us={} p95_ms={} p99_ms={} "
++                  "max_ms={:.1f} over50={} front={}x{}",
++                  window.frames * 1e6 / window.total_us, window.frames, window.total_us,
++                  window.Percentile(95), window.Percentile(99), window.worst_us / 1000.0,
++                  window.slow, frontbuffer_width, frontbuffer_height);
++      window = {};
++    }
++  }
++  previous = now;
++#endif
+   return true;
+ }
+ 
+@@ -1170,8 +1198,8 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+ 
+   bool is_memory = (wait_info & 0x10) != 0;
+   if (g_inventory.enabled) {
+-    InventoryAdd(fmt::format("WAIT_REG_MEM {} {:08X} func={} ref={:08X} mask={:08X}",
+-                             is_memory ? "mem" : "reg", poll_reg_addr, wait_info & 7, ref, mask));
++    InventoryAdd("WAIT_REG_MEM {} {:08X} func={} ref={:08X} mask={:08X}",
++                 is_memory ? "mem" : "reg", poll_reg_addr, wait_info & 7, ref, mask);
+   }
+   uint32_t wait_iterations = 0;
+ 
+@@ -1245,8 +1273,8 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+     }
+   } while (!matched);
+   if (wait_iterations > 1) {
+-    InventoryAdd(fmt::format("WAIT_REG_MEM had to wait: {} {:08X}", is_memory ? "mem" : "reg",
+-                             poll_reg_addr));
++    InventoryAdd("WAIT_REG_MEM had to wait: {} {:08X}", is_memory ? "mem" : "reg",
++                 poll_reg_addr);
+   }
+ 
+   return true;
+@@ -1259,7 +1287,7 @@ bool CommandProcessor::ExecutePacketType3_REG_RMW(memory::RingBuffer* reader, ui
+   uint32_t rmw_info = reader->ReadAndSwap<uint32_t>();
+   uint32_t and_mask = reader->ReadAndSwap<uint32_t>();
+   uint32_t or_mask = reader->ReadAndSwap<uint32_t>();
+-  InventoryAdd(fmt::format("REG_RMW reg {:04X}", rmw_info & 0x1FFF));
++  InventoryAdd("REG_RMW reg {:04X}", rmw_info & 0x1FFF);
+   uint32_t value = register_file_->values[rmw_info & 0x1FFF];
+   if ((rmw_info >> 31) & 0x1) {
+     // & reg
+@@ -1288,7 +1316,7 @@ bool CommandProcessor::ExecutePacketType3_REG_TO_MEM(memory::RingBuffer* reader,
+   uint32_t mem_addr = reader->ReadAndSwap<uint32_t>();
+ 
+   uint32_t reg_val = ReadRegisterValue(reg_addr);
+-  InventoryAdd(fmt::format("REG_TO_MEM reg {:04X} -> mem {:08X}", reg_addr, mem_addr & ~3u));
++  InventoryAdd("REG_TO_MEM reg {:04X} -> mem {:08X}", reg_addr, mem_addr & ~3u);
+ 
+   auto endianness = static_cast<xenos::Endian>(mem_addr & 0x3);
+   mem_addr &= ~0x3;
+@@ -1301,7 +1329,7 @@ bool CommandProcessor::ExecutePacketType3_REG_TO_MEM(memory::RingBuffer* reader,
+ bool CommandProcessor::ExecutePacketType3_MEM_WRITE(memory::RingBuffer* reader, uint32_t packet,
+                                                     uint32_t count) {
+   uint32_t write_addr = reader->ReadAndSwap<uint32_t>();
+-  InventoryAdd(fmt::format("MEM_WRITE {:08X} dwords={}", write_addr & ~3u, count - 1));
++  InventoryAdd("MEM_WRITE {:08X} dwords={}", write_addr & ~3u, count - 1);
+   for (uint32_t i = 0; i < count - 1; i++) {
+     uint32_t write_data = reader->ReadAndSwap<uint32_t>();
+ 
+@@ -1324,9 +1352,9 @@ bool CommandProcessor::ExecutePacketType3_COND_WRITE(memory::RingBuffer* reader,
+   uint32_t mask = reader->ReadAndSwap<uint32_t>();
+   uint32_t write_reg_addr = reader->ReadAndSwap<uint32_t>();
+   uint32_t write_data = reader->ReadAndSwap<uint32_t>();
+-  InventoryAdd(fmt::format("COND_WRITE poll {} {:08X} -> {} {:08X}",
+-                           (wait_info & 0x10) ? "mem" : "reg", poll_reg_addr,
+-                           (wait_info & 0x100) ? "mem" : "reg", write_reg_addr));
++  InventoryAdd("COND_WRITE poll {} {:08X} -> {} {:08X}",
++               (wait_info & 0x10) ? "mem" : "reg", poll_reg_addr,
++               (wait_info & 0x100) ? "mem" : "reg", write_reg_addr);
+   uint32_t value;
+   if (wait_info & 0x10) {
+     // Memory.
+@@ -1387,7 +1415,7 @@ bool CommandProcessor::ExecutePacketType3_EVENT_WRITE(memory::RingBuffer* reader
+   uint32_t initiator = reader->ReadAndSwap<uint32_t>();
+   // Writeback initiator.
+   WriteRegister(XE_GPU_REG_VGT_EVENT_INITIATOR, initiator & 0x3F);
+-  InventoryAdd(fmt::format("EVENT_WRITE event={:02X} count={}", initiator & 0x3F, count));
++  InventoryAdd("EVENT_WRITE event={:02X} count={}", initiator & 0x3F, count);
+   if (count == 1) {
+     // Just an event flag? Where does this write?
+   } else {
+@@ -1407,8 +1435,8 @@ bool CommandProcessor::ExecutePacketType3_EVENT_WRITE_SHD(memory::RingBuffer* re
+ 
+   // Writeback initiator.
+   WriteRegister(XE_GPU_REG_VGT_EVENT_INITIATOR, initiator & 0x3F);
+-  InventoryAdd(fmt::format("EVENT_WRITE_SHD event={:02X} -> mem {:08X}{}", initiator & 0x3F,
+-                           address & ~3u, ((initiator >> 31) & 1) ? " (vblank counter)" : ""));
++  InventoryAdd("EVENT_WRITE_SHD event={:02X} -> mem {:08X}{}", initiator & 0x3F,
++               address & ~3u, ((initiator >> 31) & 1) ? " (vblank counter)" : "");
+   uint32_t data_value;
+   if ((initiator >> 31) & 0x1) {
+     // Write counter (GPU vblank counter?).
+@@ -1434,7 +1462,7 @@ bool CommandProcessor::ExecutePacketType3_EVENT_WRITE_EXT(memory::RingBuffer* re
+   auto endianness = static_cast<xenos::Endian>(address & 0x3);
+   address &= ~0x3;
+ 
+-  InventoryAdd(fmt::format("EVENT_WRITE_EXT (screen extents) -> mem {:08X}", address));
++  InventoryAdd("EVENT_WRITE_EXT (screen extents) -> mem {:08X}", address);
+   // Let us hope we can fake this.
+   // This callback tells the driver the xy coordinates affected by a previous
+   // drawcall.
+@@ -1462,8 +1490,8 @@ bool CommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuffer* re
+   // Writeback initiator.
+   WriteRegister(XE_GPU_REG_VGT_EVENT_INITIATOR, initiator & 0x3F);
+ 
+-  InventoryAdd(fmt::format("EVENT_WRITE_ZPD (occlusion query) -> mem {:08X}",
+-                           register_file_->values[XE_GPU_REG_RB_SAMPLE_COUNT_ADDR]));
++  InventoryAdd("EVENT_WRITE_ZPD (occlusion query) -> mem {:08X}",
++               register_file_->values[XE_GPU_REG_RB_SAMPLE_COUNT_ADDR]);
+   // Occlusion queries:
+   // This command is send on query begin and end.
+   // As a workaround report some fixed amount of passed samples.
+diff --git a/src/graphics/primitive_processor.cpp b/src/graphics/primitive_processor.cpp
+index d49e9c3..93b37ea 100644
+--- a/src/graphics/primitive_processor.cpp
++++ b/src/graphics/primitive_processor.cpp
+@@ -16,6 +16,7 @@
+ 
+ #include <rex/assert.h>
+ #include <rex/cvar.h>
++#include <rex/graphics/pixel_gpu.h>
+ #include <rex/dbg.h>
+ #include <rex/graphics/flags.h>
+ #include <rex/graphics/pipeline/shader/shader.h>
+@@ -946,6 +947,9 @@ bool PrimitiveProcessor::IsResetUsed(const uint16_t* source, uint32_t count,
+       return true;
+     }
+   }
++#if REX_ARCH_ARM64
++  if (pixel::Scan64(source, count, reset_index_guest_endian)) return true;
++#endif
+   if (count >= kSimdVectorU16Elements) {
+     SimdVectorU16 reset_index_guest_endian_simd = ReplicateU16(reset_index_guest_endian);
+     while (count >= kSimdVectorU16Elements) {
+@@ -1071,6 +1075,9 @@ bool PrimitiveProcessor::IsResetUsed(const uint32_t* source, uint32_t count,
+       return true;
+     }
+   }
++#if REX_ARCH_ARM64
++  if (pixel::Scan64(source, count, reset_index_guest_endian, low_bits_mask_guest_endian)) return true;
++#endif
+   if (count >= kSimdVectorU32Elements) {
+     SimdVectorU32 reset_index_guest_endian_simd = ReplicateU32(reset_index_guest_endian);
+     while (count >= kSimdVectorU32Elements) {
+diff --git a/src/graphics/vulkan/command_processor.cpp b/src/graphics/vulkan/command_processor.cpp
+index 7b3651a..69ee693 100644
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -25,6 +25,7 @@
+ #include <glslang/Public/ShaderLang.h>
+ #include <rex/assert.h>
+ #include <rex/cvar.h>
++#include <rex/graphics/pixel_gpu.h>
+ #include <rex/dbg.h>
+ #include <rex/logging.h>
+ #include <rex/math.h>
+@@ -1831,33 +1832,36 @@ bool VulkanCommandProcessor::SetupContext() {
+                                     "swap gamma PWL FXAA-luma compute red/blue fallback");
+   }
+ 
+-  // FXAA compute pipelines, compiled to SPIR-V at runtime.
+-  std::vector<uint32_t> swap_fxaa_spirv;
+-  std::string swap_fxaa_compile_error;
+-  if (!CompileGlslToSpirv(VK_SHADER_STAGE_COMPUTE_BIT, GetSwapFxaaComputeSource(false),
+-                          swap_fxaa_spirv, swap_fxaa_compile_error)) {
+-    REXGPU_WARN("Failed to compile FXAA compute shader to SPIR-V: {}", swap_fxaa_compile_error);
+-  } else {
+-    swap_fxaa_pipeline_ = ui::vulkan::util::CreateComputePipeline(
+-        vulkan_device, swap_fxaa_pipeline_layout_, swap_fxaa_spirv.data(),
+-        sizeof(uint32_t) * swap_fxaa_spirv.size());
+-    if (swap_fxaa_pipeline_ == VK_NULL_HANDLE) {
+-      REXGPU_WARN("Failed to create the FXAA compute pipeline");
++  // This option requires a restart. Avoid two GLSL compilations and
++  // pipeline creations when Android is using only the presenter upscaler.
++  if (REXCVAR_GET(swap_post_effect) != "none") {
++    std::vector<uint32_t> swap_fxaa_spirv;
++    std::string swap_fxaa_compile_error;
++    if (!CompileGlslToSpirv(VK_SHADER_STAGE_COMPUTE_BIT, GetSwapFxaaComputeSource(false),
++                            swap_fxaa_spirv, swap_fxaa_compile_error)) {
++      REXGPU_WARN("Failed to compile FXAA compute shader to SPIR-V: {}", swap_fxaa_compile_error);
++    } else {
++      swap_fxaa_pipeline_ = ui::vulkan::util::CreateComputePipeline(
++          vulkan_device, swap_fxaa_pipeline_layout_, swap_fxaa_spirv.data(),
++          sizeof(uint32_t) * swap_fxaa_spirv.size());
++      if (swap_fxaa_pipeline_ == VK_NULL_HANDLE) {
++        REXGPU_WARN("Failed to create the FXAA compute pipeline");
++      }
+     }
+-  }
+ 
+-  std::vector<uint32_t> swap_fxaa_extreme_spirv;
+-  std::string swap_fxaa_extreme_compile_error;
+-  if (!CompileGlslToSpirv(VK_SHADER_STAGE_COMPUTE_BIT, GetSwapFxaaComputeSource(true),
+-                          swap_fxaa_extreme_spirv, swap_fxaa_extreme_compile_error)) {
+-    REXGPU_WARN("Failed to compile extreme FXAA compute shader to SPIR-V: {}",
+-                swap_fxaa_extreme_compile_error);
+-  } else {
+-    swap_fxaa_extreme_pipeline_ = ui::vulkan::util::CreateComputePipeline(
+-        vulkan_device, swap_fxaa_pipeline_layout_, swap_fxaa_extreme_spirv.data(),
+-        sizeof(uint32_t) * swap_fxaa_extreme_spirv.size());
+-    if (swap_fxaa_extreme_pipeline_ == VK_NULL_HANDLE) {
+-      REXGPU_WARN("Failed to create the extreme-quality FXAA compute pipeline");
++    std::vector<uint32_t> swap_fxaa_extreme_spirv;
++    std::string swap_fxaa_extreme_compile_error;
++    if (!CompileGlslToSpirv(VK_SHADER_STAGE_COMPUTE_BIT, GetSwapFxaaComputeSource(true),
++                            swap_fxaa_extreme_spirv, swap_fxaa_extreme_compile_error)) {
++      REXGPU_WARN("Failed to compile extreme FXAA compute shader to SPIR-V: {}",
++                  swap_fxaa_extreme_compile_error);
++    } else {
++      swap_fxaa_extreme_pipeline_ = ui::vulkan::util::CreateComputePipeline(
++          vulkan_device, swap_fxaa_pipeline_layout_, swap_fxaa_extreme_spirv.data(),
++          sizeof(uint32_t) * swap_fxaa_extreme_spirv.size());
++      if (swap_fxaa_extreme_pipeline_ == VK_NULL_HANDLE) {
++        REXGPU_WARN("Failed to create the extreme-quality FXAA compute pipeline");
++      }
+     }
+   }
+ 
+@@ -3985,15 +3989,13 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t
+   // Ensure vertex buffers are resident.
+   const Shader::ConstantRegisterMap& constant_map_vertex = vertex_shader->constant_register_map();
+   for (uint32_t i = 0; i < rex::countof(constant_map_vertex.vertex_fetch_bitmap); ++i) {
+-    uint32_t vfetch_bits_remaining = constant_map_vertex.vertex_fetch_bitmap[i];
++    uint32_t vfetch_bits_remaining = pixel::PendingFetches(
++        constant_map_vertex.vertex_fetch_bitmap[i], i, vertex_buffers_in_sync_);
+     uint32_t j;
+     while (rex::bit_scan_forward(vfetch_bits_remaining, &j)) {
+-      vfetch_bits_remaining &= ~(uint32_t(1) << j);
++      vfetch_bits_remaining &= vfetch_bits_remaining - 1;
+       uint32_t vfetch_index = i * 32 + j;
+       uint64_t vfetch_bit = uint64_t(1) << (vfetch_index & 63);
+-      if (vertex_buffers_in_sync_[vfetch_index >> 6] & vfetch_bit) {
+-        continue;
+-      }
+       xenos::xe_gpu_vertex_fetch_t vfetch_constant = regs.GetVertexFetch(vfetch_index);
+       switch (vfetch_constant.type) {
+         case xenos::FetchConstantType::kVertex:
+@@ -6475,16 +6477,8 @@ bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
+       }
+       buffer_info.range = VkDeviceSize(float_constants_size);
+       for (uint32_t i = 0; i < 4; ++i) {
+-        uint64_t float_constant_map_entry = current_float_constant_map_vertex_[i];
+-        uint32_t float_constant_index;
+-        while (rex::bit_scan_forward(float_constant_map_entry, &float_constant_index)) {
+-          float_constant_map_entry &= ~(1ull << float_constant_index);
+-          std::memcpy(
+-              mapping,
+-              &regs[XE_GPU_REG_SHADER_CONSTANT_000_X + (i << 8) + (float_constant_index << 2)],
+-              sizeof(float) * 4);
+-          mapping += sizeof(float) * 4;
+-        }
++        mapping = pixel::PackConstants(mapping, &regs[XE_GPU_REG_SHADER_CONSTANT_000_X + (i << 8)],
++                                       current_float_constant_map_vertex_[i]);
+       }
+       current_constant_buffers_up_to_date_ |= UINT32_C(1)
+                                               << SpirvShaderTranslator::kConstantBufferFloatVertex;
+@@ -6504,16 +6498,8 @@ bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
+       }
+       buffer_info.range = VkDeviceSize(float_constants_size);
+       for (uint32_t i = 0; i < 4; ++i) {
+-        uint64_t float_constant_map_entry = current_float_constant_map_pixel_[i];
+-        uint32_t float_constant_index;
+-        while (rex::bit_scan_forward(float_constant_map_entry, &float_constant_index)) {
+-          float_constant_map_entry &= ~(1ull << float_constant_index);
+-          std::memcpy(
+-              mapping,
+-              &regs[XE_GPU_REG_SHADER_CONSTANT_256_X + (i << 8) + (float_constant_index << 2)],
+-              sizeof(float) * 4);
+-          mapping += sizeof(float) * 4;
+-        }
++        mapping = pixel::PackConstants(mapping, &regs[XE_GPU_REG_SHADER_CONSTANT_256_X + (i << 8)],
++                                       current_float_constant_map_pixel_[i]);
+       }
+       current_constant_buffers_up_to_date_ |= UINT32_C(1)
+                                               << SpirvShaderTranslator::kConstantBufferFloatPixel;
+diff --git a/src/graphics/vulkan/pipeline_cache.cpp b/src/graphics/vulkan/pipeline_cache.cpp
+index 6845c5e..c11d5b6 100644
+--- a/src/graphics/vulkan/pipeline_cache.cpp
++++ b/src/graphics/vulkan/pipeline_cache.cpp
+@@ -16,6 +16,7 @@
+ #include <cstdint>
+ #include <cstring>
+ #include <memory>
++#include <new>
+ #include <set>
+ #include <string>
+ #include <string_view>
+@@ -385,6 +386,8 @@ bool VulkanPipelineCache::Initialize() {
+       creation_threads_.push_back(std::move(creation_thread));
+     }
+   }
++  REXGPU_INFO("PIXEL Vulkan pipeline workers={} logical_processors={} async={}",
++              creation_threads_.size(), logical_processor_count, REXCVAR_GET(async_shader_compilation));
+ 
+   return true;
+ }
+@@ -911,39 +914,44 @@ void VulkanPipelineCache::LoadVkPipelineCache(const std::filesystem::path& stora
+   std::error_code ec;
+   std::filesystem::create_directories(vk_pipeline_cache_path_.parent_path(), ec);
+ 
+-  std::vector<uint8_t> initial_data;
++  // Reject stale headers before allocating or reading a large driver blob.
++  std::unique_ptr<uint8_t[]> initial_data;
++  size_t loaded_size = 0;
+   if (FILE* f = rex::filesystem::OpenFile(vk_pipeline_cache_path_, "rb")) {
+     rex::filesystem::Seek(f, 0, SEEK_END);
+-    int64_t size = rex::filesystem::Tell(f);
++    const int64_t size = rex::filesystem::Tell(f);
+     rex::filesystem::Seek(f, 0, SEEK_SET);
+-    // Header check: length, version, vendor, device, UUID (Vulkan spec).
+-    if (size > 32 && size < (int64_t(512) << 20)) {
+-      initial_data.resize(size_t(size));
+-      if (fread(initial_data.data(), initial_data.size(), 1, f) != 1) {
+-        initial_data.clear();
++    VkPipelineCacheHeaderVersionOne header{};
++    if (size > int64_t(sizeof(header)) && size < (int64_t(512) << 20) &&
++        fread(&header, sizeof(header), 1, f) == 1 &&
++        header.headerSize >= sizeof(header) && header.headerSize <= size &&
++        header.headerVersion == VK_PIPELINE_CACHE_HEADER_VERSION_ONE &&
++        header.vendorID == props.vendorID && header.deviceID == props.deviceID &&
++        !std::memcmp(header.pipelineCacheUUID, props.pipelineCacheUUID, VK_UUID_SIZE)) {
++      initial_data.reset(new (std::nothrow) uint8_t[size_t(size)]);
++      if (initial_data) {
++        std::memcpy(initial_data.get(), &header, sizeof(header));
++        if (fread(initial_data.get() + sizeof(header), size_t(size) - sizeof(header), 1, f) == 1) {
++          loaded_size = size_t(size);
++        } else {
++          initial_data.reset();
++        }
+       }
+     }
+     fclose(f);
+-  }
+-  if (initial_data.size() >= 32) {
+-    uint32_t header[4];
+-    std::memcpy(header, initial_data.data(), sizeof(header));
+-    if (header[0] < 32 || header[1] != VK_PIPELINE_CACHE_HEADER_VERSION_ONE ||
+-        header[2] != props.vendorID || header[3] != props.deviceID ||
+-        std::memcmp(initial_data.data() + 16, props.pipelineCacheUUID, VK_UUID_SIZE) != 0) {
+-      REXGPU_INFO("VulkanPipelineCache: discarding stale driver pipeline cache");
+-      initial_data.clear();
+-    }
++    if (!loaded_size) REXGPU_INFO("VulkanPipelineCache: ignoring incompatible or unreadable cache");
+   }
+ 
+   VkPipelineCacheCreateInfo create_info = {};
+   create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+-  create_info.initialDataSize = initial_data.size();
+-  create_info.pInitialData = initial_data.empty() ? nullptr : initial_data.data();
++  create_info.initialDataSize = loaded_size;
++  create_info.pInitialData = initial_data.get();
+   if (dfn.vkCreatePipelineCache(vulkan_device->device(), &create_info, nullptr,
+                                 &vk_pipeline_cache_) != VK_SUCCESS) {
+     vk_pipeline_cache_ = VK_NULL_HANDLE;
+-    if (!initial_data.empty()) {
++    if (initial_data) {
++      initial_data.reset();
++      loaded_size = 0;
+       create_info.initialDataSize = 0;
+       create_info.pInitialData = nullptr;
+       if (dfn.vkCreatePipelineCache(vulkan_device->device(), &create_info, nullptr,
+@@ -957,7 +965,7 @@ void VulkanPipelineCache::LoadVkPipelineCache(const std::filesystem::path& stora
+     REXGPU_WARN("VulkanPipelineCache: failed to create the driver pipeline cache");
+   } else {
+     REXGPU_INFO("VulkanPipelineCache: driver pipeline cache {} ({} bytes)",
+-                initial_data.empty() ? "empty" : "loaded", initial_data.size());
++                loaded_size ? "loaded" : "empty", loaded_size);
+   }
+ }
+ 
+@@ -969,39 +977,43 @@ void VulkanPipelineCache::SaveVkPipelineCache() {
+   }
+   const ui::vulkan::VulkanDevice* vulkan_device = command_processor_.GetVulkanDevice();
+   const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();
++  const auto retry = [this] { vk_pipeline_cache_dirty_.store(true, std::memory_order_release); };
+   size_t size = 0;
+   if (dfn.vkGetPipelineCacheData(vulkan_device->device(), vk_pipeline_cache_, &size, nullptr) !=
+-          VK_SUCCESS ||
+-      !size) {
++          VK_SUCCESS || !size || size >= (size_t(512) << 20)) {
++    retry();
+     return;
+   }
+-  std::vector<uint8_t> data(size);
+-  if (dfn.vkGetPipelineCacheData(vulkan_device->device(), vk_pipeline_cache_, &size,
+-                                 data.data()) != VK_SUCCESS) {
++  // Vulkan fills this buffer. Avoid zeroing it before every snapshot.
++  std::unique_ptr<uint8_t[]> data(new (std::nothrow) uint8_t[size]);
++  if (!data || dfn.vkGetPipelineCacheData(vulkan_device->device(), vk_pipeline_cache_, &size,
++                                         data.get()) != VK_SUCCESS || !size) {
++    retry();
+     return;
+   }
+-  data.resize(size);
+   // Write to a temporary file and rename, so a kill mid-write can't leave a
+   // truncated blob behind.
+   std::filesystem::path tmp_path = vk_pipeline_cache_path_;
+   tmp_path += ".tmp";
+   FILE* f = rex::filesystem::OpenFile(tmp_path, "wb");
+   if (!f) {
++    retry();
+     return;
+   }
+-  bool ok = fwrite(data.data(), data.size(), 1, f) == 1;
++  bool ok = fwrite(data.get(), size, 1, f) == 1;
+   ok = (fflush(f) == 0) && ok;
+-  fclose(f);
++  ok = (fclose(f) == 0) && ok;
+   std::error_code ec;
+   if (ok) {
+     std::filesystem::rename(tmp_path, vk_pipeline_cache_path_, ec);
+   }
+   if (!ok || ec) {
++    retry();
+     std::filesystem::remove(tmp_path, ec);
+     REXGPU_WARN("VulkanPipelineCache: failed to save the driver pipeline cache");
+     return;
+   }
+-  REXGPU_INFO("VulkanPipelineCache: saved driver pipeline cache ({} bytes)", data.size());
++  REXGPU_INFO("VulkanPipelineCache: saved driver pipeline cache ({} bytes)", size);
+ }
+ 
+ void VulkanPipelineCache::DestroyVkPipelineCache() {
