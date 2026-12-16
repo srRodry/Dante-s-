@@ -130,6 +130,15 @@ final class GameImporter {
             update |= "default.xexp".equalsIgnoreCase(child.name);
         }
         foundExecutable |= exe;
+        if (exe && !update) {
+            for (Entry child : children) {
+                if (child.directory || !"default.xex".equalsIgnoreCase(child.name)) continue;
+                Uri doc = DocumentsContract.buildDocumentUriUsingTree(treeUri, child.documentId);
+                try (InputStream in = resolver.openInputStream(doc)) {
+                    if (BootPair.standalone(in)) return directoryId;
+                }
+            }
+        }
         if (exe && (update || separate != null)) {
             needsUpdate = !update;
             return directoryId;

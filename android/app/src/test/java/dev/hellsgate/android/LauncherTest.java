@@ -240,7 +240,7 @@ public class LauncherTest {
         @Override public int update(Uri uri, ContentValues v, String s, String[] a) { return 0; }
         @Override public Cursor query(Uri uri, String[] cols, String s, String[] a, String sort) {
             MatrixCursor cursor = new MatrixCursor(cols);
-            cursor.addRow(new Object[]{"exe","DEFAULT.XEX","application/octet-stream",shortRead ? 8 : 1});
+            cursor.addRow(new Object[]{"exe","DEFAULT.XEX","application/octet-stream",shortRead ? 8 : new File(root, "exe").length()});
             if (update) cursor.addRow(new Object[]{"tu","Default.xexp","application/octet-stream",1});
             return cursor;
         }
@@ -318,5 +318,28 @@ public class LauncherTest {
         assertThrows(IOException.class, () -> BootPair.check(game, exe));
         BootPair.replace(game, new java.io.ByteArrayInputStream(valid));
         BootPair.check(game, exe);
+    }
+
+    @Test public void standaloneImportAndMigrationWhenFixtureAvailable() throws Exception {
+        String source = System.getenv("PIXEL_STANDALONE_XEX");
+        org.junit.Assume.assumeTrue(source != null);
+        Documents provider = Robolectric.setupContentProvider(Documents.class, "pixel.test");
+        provider.root = context.getCacheDir();
+        provider.update = false;
+        Files.copy(new File(source).toPath(), new File(provider.root, "exe").toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        File game = GamePaths.game(context);
+        Uri tree = DocumentsContract.buildTreeDocumentUri("pixel.test", "game");
+        GameImporter.importTree(context, tree, game, (done,total,name) -> {}, new AtomicBoolean());
+        assertTrue(GamePaths.hasBootFiles(game));
+        BootPair.prepare(game);
+        File delta = new File(game,"default.xexp");
+        Files.write(delta.toPath(), new byte[]{42});
+        BootPair.prepare(game);
+        assertFalse(delta.exists());
+        assertArrayEquals(new byte[]{42}, Files.readAllBytes(new File(game,"default.xexp.disabled").toPath()));
+        BootPair.prepare(game);
+        assertTrue(GamePaths.hasBootFiles(game));
+        assertArrayEquals(Files.readAllBytes(new File(source).toPath()), Files.readAllBytes(new File(game,"default.xex").toPath()));
     }
 }

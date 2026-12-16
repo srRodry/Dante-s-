@@ -83,7 +83,7 @@ final class GamePaths {
     static boolean hasBootFiles(File folder) {
         File executable = new File(folder, "default.xex");
         File update = new File(folder, "default.xexp");
-        return executable.isFile() && executable.length() > 0 && update.isFile() && update.length() > 0;
+        return executable.isFile() && executable.length() > 0 && ((update.isFile() && update.length() > 0) || BootPair.standalone(executable));
     }
 
     static boolean isGameImported(Context context) {

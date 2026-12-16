@@ -215,7 +215,7 @@ public class LauncherActivity extends Activity {
             if (ready && GamePaths.isGameImported(this)) {
                 if (starting) return;
                 try {
-                    BootPair.check(GamePaths.game(this), new File(GamePaths.game(this), "default.xex"));
+                    BootPair.prepare(GamePaths.game(this));
                 } catch (java.io.IOException error) {
                     new AlertDialog.Builder(this).setTitle("Verifique o executável e o TU2")
                         .setMessage(error.getMessage())
@@ -307,7 +307,7 @@ public class LauncherActivity extends Activity {
 
     private void files(LinearLayout body) {
         section(body, "Arquivos do jogo");
-        hint(body, "Selecione a pasta extraída da sua cópia de Xbox 360 com default.xex e default.xexp (TU2). "
+        hint(body, "Selecione a pasta extraída da sua cópia de Xbox 360 com default.xex. O TU2 separado só é solicitado quando necessário. "
                 + "Uma nova importação substitui a pasta anterior e preserva os saves.");
         body.addView(action(GamePaths.isGameImported(this) ? "Substituir pasta do jogo" : "Importar pasta",
                 true, v -> pick(GAME)), FULL, dp(48));

@@ -16,7 +16,54 @@ final class BootPair {
         return size;
     }
 
+    // Basic unencrypted XEX2 layout. Match the title and the same instruction
+    // checked by OnPreLaunchModule, before offering an external delta.
+    static boolean standalone(InputStream source) throws IOException {
+        if (source == null) return false;
+        DataInputStream in = new DataInputStream(source);
+        try {
+            byte[] data = new byte[0x3000];
+            in.readFully(data);
+            java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(data);
+            if (b.getInt(0) != 0x58455832 || b.getInt(8) != data.length) return false;
+            int count = b.getInt(20);
+            if (count <= 0 || count > 256) return false;
+            boolean title = false, basic = false;
+            for (int i = 24; i < 24 + count * 8; i += 8) {
+                int key = b.getInt(i), pos = b.getInt(i + 4);
+                if (pos < 24 || pos > data.length - 24) continue;
+                if (key == 0x40006) title = b.getInt(pos + 12) == 0x454108cf;
+                if (key == 0x3ff) basic = b.getInt(pos + 4) == 1 && b.getInt(pos + 8) > 0x879113;
+            }
+            if (!title || !basic || in.readUnsignedShort() != 0x4d5a) return false;
+            int remaining = 0x879110 - 2;
+            while (remaining > 0) {
+                int n = in.skipBytes(remaining);
+                if (n == 0) { in.readByte(); n = 1; }
+                remaining -= n;
+            }
+            return in.readInt() == 0x3c8082ce;
+        } catch (EOFException truncated) { return false; }
+    }
+
+    static boolean standalone(File exe) {
+        try (InputStream in = new FileInputStream(exe)) { return standalone(in); }
+        catch (IOException e) { return false; }
+    }
+
+    static void prepare(File game) throws IOException {
+        File exe = new File(game, "default.xex");
+        if (!standalone(exe)) { check(game, exe); return; }
+        File delta = new File(game, "default.xexp");
+        if (delta.isFile()) {
+            File saved = new File(game, "default.xexp.disabled");
+            if (saved.exists()) saved = new File(game, "default.xexp.disabled." + System.nanoTime());
+            Files.move(delta.toPath(), saved.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        }
+    }
+
     static void check(File game, File exe) throws IOException {
+        if (standalone(exe)) return;
         try (RandomAccessFile base = new RandomAccessFile(exe, "r");
              RandomAccessFile patch = new RandomAccessFile(new File(game, "default.xexp"), "r")) {
             int limit = header(base);
