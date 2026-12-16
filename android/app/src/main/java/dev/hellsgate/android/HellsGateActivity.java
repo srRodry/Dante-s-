@@ -19,9 +19,15 @@ public class HellsGateActivity extends SDLActivity {
             super.onCreate(savedInstanceState);
             return;
         }
+        App.markRuntimeStarted(this);
         SessionReport.rotate(this);
+        SessionRecord.start(this, getIntent());
+        DiagLog.init(getApplicationContext());
+        DiagLog.line("PIXEL test=11 host=" + android.app.Application.getProcessName()
+                + " pid=" + android.os.Process.myPid() + " stage=before_sdl");
         DiagLog.startSession(getIntent().getBooleanExtra("profiler", false));
         super.onCreate(savedInstanceState);
+        DiagLog.line("PIXEL stage=sdl_created");
         if (getIntent().getBooleanExtra("prefer60", false)) {
             // A hint only. Never force a different physical panel resolution.
             android.view.Display display = getWindowManager().getDefaultDisplay();
@@ -59,12 +65,13 @@ public class HellsGateActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        DiagLog.line("PIXEL stage=activity_destroy finishing=" + isFinishing());
         if (touchControls != null) touchControls.removeCallbacks(registerPad);
         super.onDestroy();
         TouchControlsView.resetRegistration();
         DiagLog.stopSession();
-        // SDL and the custom Vulkan loader keep process-wide state. A new
-        // launch needs a fresh runtime, including after switching drivers.
+        if (isFinishing()) SessionRecord.finished(this);
+        // Never exit the launcher's process. Only retire a dedicated game process.
         if (isFinishing() && android.app.Application.getProcessName().equals(getPackageName() + ":game")) {
             getMainExecutor().execute(() -> System.exit(0));
         }
@@ -83,7 +90,7 @@ public class HellsGateActivity extends SDLActivity {
         if (args == null) args = GameLaunch.arguments(this);
         String size = getIntent().getStringExtra("size");
         if (size == null) size = PerformanceProfile.read(GamePaths.prefs(this)).size;
-        DiagLog.line("PIXEL native=upstream-0.8.8-beta requested_size=" + size
+        DiagLog.line("PIXEL stage=arguments native=upstream-0.8.8-beta requested_size=" + size
                 + " native_size=" + PerformanceProfile.NATIVE_SIZE.equals(size));
         DiagLog.line("PIXEL launch: " + getIntent().getStringExtra("profile")
                 + " requestedDriver=" + getIntent().getStringExtra("driver"));

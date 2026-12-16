@@ -1,6 +1,6 @@
 # Hell’s Gate para Android · Pixel Code
 
-Versão de teste 0.8.8-pixel.10, código 22. Android 10 ou superior, ARM64, Vulkan 1.1.
+Versão de teste 0.8.8-pixel.11, código 23. Android 10 ou superior, ARM64, Vulkan 1.1.
 O pacote `dev.pixelcode.hellsgate` pode coexistir com o original. Cada instalação tem seus
 próprios arquivos, saves, configurações e caches. O aplicativo não contém a mídia do jogo.
 
@@ -25,10 +25,32 @@ próprios arquivos, saves, configurações e caches. O aplicativo não contém a
 | Original | 1280 × 720 | 60 FPS | Automática | Bilinear |
 
 Em **Desempenho → Resolução interna**, escolha 360p, 450p, 540p, 630p ou 720p.
-O limite de 30 FPS altera a simulação e pode tornar os menus mais lentos. O jogo roda
-no processo privado `:game`. O launcher continua separado ao reiniciar o jogo.
+O limite de 30 FPS altera a simulação e pode tornar os menus mais lentos.
 
-## Teste 10
+## Teste 11
+
+A inicialização do Android é uma hipótese em investigação. O fechamento do Teste 10
+ainda precisa ser classificado pelo registro da própria sessão.
+
+**Testar padrão oficial** inicia uma partida em 720p nativo, com meta de 60 FPS,
+proporção automática, filtro bilinear, contador desligado e sem opções experimentais.
+O botão usa o driver selecionado e um cache independente. A escolha dura uma partida.
+**Jogar** continua usando o perfil salvo com todos os tamanhos de imagem disponíveis.
+
+A primeira partida após iniciar o processo usa a mesma atividade e o mesmo processo
+do launcher, como no Android original. Uma falha nativa nessa partida pode encerrar
+também o launcher. Se o processo já hospedou uma partida, as próximas usam uma atividade
+privada em `:game` para abrir novamente o SDL e o driver. O carregador Vulkan guarda
+o primeiro driver escolhido com `std::call_once`. O código de encerramento do Pixel
+só finaliza explicitamente o processo privado.
+
+O launcher conserva o último diagnóstico e o anterior. O arquivo `partida.txt` registra
+o pedido antes de carregar SDL, incluindo o perfil, o tamanho, a versão, o processo e o
+driver solicitado. Em Android 11 ou superior, quando disponível, o resumo consulta o
+motivo de saída informado pelo sistema e confere o processo, PID e horário. Um sinal de
+encerramento sozinho não identifica uma falha de Vulkan.
+
+## Base nativa do Teste 10
 
 O Teste 9 registrou uma perda do dispositivo Vulkan no envio de comandos em 720p.
 Já havia 2.637 envios concluídos quando o envio 2.638 falhou no quadro 1.143.
@@ -56,12 +78,14 @@ do Teste 9 saíram desta compilação. A escolha manual de threads é independen
 
 ### Validação no aparelho
 
-Instale sobre o Teste 9. Mantenha o mesmo driver usado na versão de referência.
-Selecione **Original** e repita o trecho que falhava. Depois compare 720p, 630p e
+Instale sobre o Teste 10. Mantenha o mesmo driver usado na versão de referência.
+Na primeira partida, toque em **Testar padrão oficial** e repita o trecho que falhava.
+Exporte o diagnóstico antes de iniciar outro teste. Depois compare 720p, 630p e
 540p a 30 FPS. Para comparar desempenho após o aquecimento do cache, repita o mesmo
 trecho na segunda execução. Registre também qualquer falha na primeira execução.
 
-Use **Diagnóstico → Exportar diagnóstico ZIP** antes de iniciar a sessão seguinte.
+Use **Diagnóstico → Exportar diagnóstico ZIP** para a sessão mais recente ou
+**Exportar partida anterior** para a tentativa imediatamente anterior, quando existente.
 O ZIP inclui o resumo, o log do SDK e, quando disponível, o registro Android da sessão
 em Downloads. Pode conter caminhos locais e informações de hardware. Os arquivos de
 jogo, saves e caches ficam de fora.
@@ -73,7 +97,7 @@ O resumo usa as amostras `PERF: guest` da versão oficial, com taxas e duraçõe
 arredondadas, e exibe a média ponderada pelo tempo. Os logs antigos com amostras
 `PIXEL guest` conservam P95 e P99 e têm prioridade para evitar dupla contagem.
 
-## Montar o APK do Teste 10 no Linux
+## Montar o APK do Teste 11 no Linux
 
 Use JDK 21, Python 3, Android SDK 35 e build-tools 35.0.0. Defina `ANDROID_HOME`.
 O script precisa das fontes Java do SDL na revisão do ReXGlue v0.10.0. Em uma cópia
@@ -96,7 +120,7 @@ mídia do jogo, as chaves e os binários gerados devem ficar fora do Git.
 ```bash
 (cd android && gradle testDebugUnitTest)
 # Requer o módulo Python unicorn.
-python3 android/tests/check_render_sizes.py out/pixel-test/HellsGate-Pixel-0.8.8-test10-arm64.apk
+python3 android/tests/check_render_sizes.py out/pixel-test/HellsGate-Pixel-0.8.8-test11-arm64.apk
 ```
 
 Os testes Java usam Robolectric. As verificações opcionais usam `PIXEL_STANDALONE_XEX`,

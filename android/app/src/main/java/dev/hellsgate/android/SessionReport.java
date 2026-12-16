@@ -21,13 +21,21 @@ final class SessionReport {
     private static final Pattern DEVICE = Pattern.compile("Vulkan device '([^'\\r\\n]+)': API ([0-9.]+)");
     private static final Pattern LOADED = Pattern.compile("Vulkan driver: loaded ([^\\r\\n]+?) with libadrenotools");
 
-    static File file(Context c) { return new File(GamePaths.root(c), "logs/dantes_inferno.log"); }
+    static File file(Context c) { return file(c, false); }
+
+    static File file(Context c, boolean previous) {
+        return new File(GamePaths.root(c), previous ? "logs/previous-game.log" : "logs/dantes_inferno.log");
+    }
 
     static void rotate(Context c) {
         File log = file(c);
-        if (!log.isFile()) return;
+        SessionRecord.rotate(c);
         try {
-            java.nio.file.Files.move(log.toPath(), log.toPath().resolveSibling("previous-game.log"),
+            if (!log.isFile()) {
+                java.nio.file.Files.deleteIfExists(file(c, true).toPath());
+                return;
+            }
+            java.nio.file.Files.move(log.toPath(), file(c, true).toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
             DiagLog.line("SDK log rotation failed: " + e);
@@ -45,7 +53,12 @@ final class SessionReport {
     }
 
     static String read(Context c) {
-        try (BufferedReader log = java.nio.file.Files.newBufferedReader(file(c).toPath(), StandardCharsets.UTF_8)) {
+        return read(c, false);
+    }
+
+    static String read(Context c, boolean previous) {
+        String request = SessionRecord.summary(c, previous);
+        try (BufferedReader log = java.nio.file.Files.newBufferedReader(file(c, previous).toPath(), StandardCharsets.UTF_8)) {
             StringBuilder relevant = new StringBuilder();
             String line;
             while ((line = log.readLine()) != null) {
@@ -55,8 +68,9 @@ final class SessionReport {
                     relevant.append(line).append('\n');
                 }
             }
-            return parse(relevant.toString());
+            return parse(relevant.toString()) + (request.isEmpty() ? "" : "\n" + request);
         } catch (IOException e) {
+            if (!request.isEmpty()) return request + "\nO jogo não gerou o registro do SDK.";
             return "Sem registro de partida. As medições aparecem depois da primeira execução.";
         }
     }

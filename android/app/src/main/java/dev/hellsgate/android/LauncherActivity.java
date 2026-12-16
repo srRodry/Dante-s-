@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Pixel Code launcher. Runs in landscape and does not load the game libraries. */
 public class LauncherActivity extends Activity {
-    private static final int GAME = 1, RESTORE = 2, BACKUP = 3, DRIVER = 4, REPORT = 5, UPDATE = 6, REPAIR = 7;
+    private static final int GAME = 1, RESTORE = 2, BACKUP = 3, DRIVER = 4, REPORT = 5, UPDATE = 6, REPAIR = 7, PREVIOUS_REPORT = 8;
     private Uri pendingTree;
     private static final int BG = 0xff0e0e13, CARD = 0xff1b191e, LINE = 0xff393338;
     private static final int INK = 0xfffff2df, MUTED = 0xffc4b5ac, GOLD = 0xffffab63;
@@ -211,23 +211,7 @@ public class LauncherActivity extends Activity {
         }
         gap(body, compact ? 13 : 19);
         LinearLayout actions = row();
-        TextView launch = action(ready ? "▶   Jogar" : "Importar jogo", true, v -> {
-            if (ready && GamePaths.isGameImported(this)) {
-                if (starting) return;
-                try {
-                    BootPair.prepare(GamePaths.game(this));
-                } catch (java.io.IOException error) {
-                    new AlertDialog.Builder(this).setTitle("Verifique o executável e o TU2")
-                        .setMessage(error.getMessage())
-                        .setPositiveButton("Trocar XEX", (d, i) -> pick(REPAIR))
-                        .setNeutralButton("Reimportar", (d, i) -> pick(GAME))
-                        .setNegativeButton("Voltar", null).show();
-                    return;
-                }
-                starting = true;
-                startActivity(GameLaunch.intent(this));
-            } else pick(GAME);
-        });
+        TextView launch = action(ready ? "▶   Jogar" : "Importar jogo", true, v -> launchGame(false));
         actions.addView(launch, dp(153), dp(52));
         actions.addView(new View(this), dp(10), 1);
         PerformanceProfile profile = PerformanceProfile.read(prefs);
@@ -240,6 +224,34 @@ public class LauncherActivity extends Activity {
         card.setContentDescription("Alterar perfil. " + profile.title + ". Meta " + profile.summary());
         actions.addView(card, WRAP, dp(52));
         body.addView(actions);
+        if (ready) {
+            TextView reference = text("Testar padrão oficial   ›", 14, GOLD, true);
+            reference.setGravity(Gravity.CENTER_VERTICAL);
+            reference.setContentDescription("Jogar em 720p nativo com os ajustes do oficial, sem alterar o perfil salvo");
+            reference.setOnClickListener(v -> launchGame(true));
+            reference.setBackground(new RippleDrawable(ColorStateList.valueOf(0x32ffab63), null, null));
+            body.addView(reference, WRAP, dp(48));
+        }
+    }
+
+    private void launchGame(boolean reference) {
+        if (starting || task != 0) return;
+        if (!GamePaths.isGameImported(this)) {
+            pick(GAME);
+            return;
+        }
+        try {
+            BootPair.prepare(GamePaths.game(this));
+        } catch (java.io.IOException error) {
+            new AlertDialog.Builder(this).setTitle("Verifique o executável e o TU2")
+                    .setMessage(error.getMessage())
+                    .setPositiveButton("Trocar XEX", (d, i) -> pick(REPAIR))
+                    .setNeutralButton("Reimportar", (d, i) -> pick(GAME))
+                    .setNegativeButton("Voltar", null).show();
+            return;
+        }
+        starting = true;
+        startActivity(GameLaunch.intent(this, reference));
     }
 
     private void performance(LinearLayout body) {
@@ -337,7 +349,7 @@ public class LauncherActivity extends Activity {
         body.addView(saves);
         gap(body, 20);
         section(body, "Hell’s Gate   /   Pixel Code");
-        hint(body, "0.8.8 Pixel 10   ·   ARM64   ·   ReXGlue / Xenos Vulkan\nProjeto original de florinp93. Adaptação Android da Pixel Code.");
+        hint(body, "0.8.8 Pixel 11   ·   ARM64   ·   ReXGlue / Xenos Vulkan\nProjeto original de florinp93. Adaptação Android da Pixel Code.");
     }
 
     private void diagnostics(LinearLayout body) {
@@ -353,6 +365,10 @@ public class LauncherActivity extends Activity {
         }, "pixel-summary").start();
         gap(body, 10);
         body.addView(action("Exportar diagnóstico ZIP", true, v -> pick(REPORT)), FULL, dp(48));
+        if (SessionRecord.hasPrevious(this)) {
+            gap(body, 8);
+            body.addView(action("Exportar partida anterior", false, v -> pick(PREVIOUS_REPORT)), FULL, dp(48));
+        }
         hint(body, "O ZIP reúne os logs do jogo e do Android. Pode conter nomes de arquivos e dados do dispositivo. "
                 + "A média usa os intervalos completos registrados pelo jogo.");
         PowerManager power = getSystemService(PowerManager.class);
@@ -385,10 +401,10 @@ public class LauncherActivity extends Activity {
     private void pick(int request) {
         if (task != 0) return;
         Intent i;
-        if (request == REPORT) {
+        if (request == REPORT || request == PREVIOUS_REPORT) {
             i = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
                     .addCategory(Intent.CATEGORY_OPENABLE)
-                    .putExtra(Intent.EXTRA_TITLE, "HellsGate-Pixel-" + System.currentTimeMillis() + ".zip");
+                    .putExtra(Intent.EXTRA_TITLE, "HellsGate-Pixel-" + (request == PREVIOUS_REPORT ? "anterior-" : "") + System.currentTimeMillis() + ".zip");
         } else if (request == DRIVER || request == UPDATE || request == REPAIR) {
             i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
         } else i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
@@ -461,7 +477,11 @@ public class LauncherActivity extends Activity {
                     case RESTORE: message = SaveTransfer.importSaves(this, uri); break;
                     case BACKUP: message = SaveTransfer.exportSaves(this, uri); break;
                     case DRIVER: message = GpuDriver.importFrom(this, uri); break;
-                    case REPORT: DiagLog.export(this, uri); message = "Diagnóstico exportado."; break;
+                    case REPORT:
+                    case PREVIOUS_REPORT:
+                        DiagLog.export(this, uri, request == PREVIOUS_REPORT);
+                        message = "Diagnóstico exportado.";
+                        break;
                     default: throw new IllegalArgumentException("Operação desconhecida.");
                 }
                 runOnUiThread(() -> finishTask(message, true));

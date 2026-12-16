@@ -21,8 +21,8 @@ mkdir -p "$work/classes" "$work/dex"
 sed 's/<manifest xmlns:android=/<manifest package="dev.pixelcode.hellsgate" xmlns:android=/' \
     "$src/AndroidManifest.xml" > "$work/AndroidManifest.xml"
 "$tools/aapt2" compile --dir "$src/res" -o "$work/res.zip"
-"$tools/aapt2" link --min-sdk-version 29 --target-sdk-version 35 --version-code 22 \
-    --version-name 0.8.8-pixel.10 -I "$platform" --manifest "$work/AndroidManifest.xml" \
+"$tools/aapt2" link --min-sdk-version 29 --target-sdk-version 35 --version-code 23 \
+    --version-name 0.8.8-pixel.11 -I "$platform" --manifest "$work/AndroidManifest.xml" \
     -A "$src/assets" -o "$work/unsigned.apk" "$work/res.zip"
 mapfile -d '' sources < <(find "$src/java" "$sdl/android-project/app/src/main/java" -name '*.java' -print0)
 java -m jdk.compiler/com.sun.tools.javac.Main -source 11 -target 11 -encoding UTF-8 \
@@ -50,7 +50,7 @@ if [[ ! -f "$key" ]]; then
      keytool -genkeypair -alias pixel-test -keyalg RSA -keysize 3072 -validity 10950 \
         -keystore "$key" -storepass android -keypass android -dname "CN=Pixel Code Android Test, O=Pixel Code, C=BR")
 fi
-target="$out/HellsGate-Pixel-0.8.8-test10-arm64.apk"
+target="$out/HellsGate-Pixel-0.8.8-test11-arm64.apk"
 "$tools/apksigner" sign --ks "$key" --ks-pass pass:android --v4-signing-enabled false \
     --out "$target" "$work/aligned.apk"
 "$tools/apksigner" verify --verbose "$target"

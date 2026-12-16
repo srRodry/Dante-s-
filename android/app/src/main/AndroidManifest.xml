@@ -31,6 +31,15 @@
         <activity
             android:name="dev.hellsgate.android.HellsGateActivity"
             android:exported="false"
+            android:theme="@style/GameTheme"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="keyboardHidden|keyboard|orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|navigation|locale|layoutDirection|colorMode|fontScale"
+            android:preferMinimalPostProcessing="true" />
+
+        <activity
+            android:name="dev.hellsgate.android.FreshGameActivity"
+            android:exported="false"
             android:process=":game"
             android:theme="@style/GameTheme"
             android:launchMode="singleTask"

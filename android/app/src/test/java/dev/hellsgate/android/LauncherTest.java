@@ -3,7 +3,10 @@ package dev.hellsgate.android;
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.app.ActivityManager;
 import android.app.Application;
+import android.app.ApplicationExitInfo;
+import org.robolectric.shadows.ShadowActivityManager.ApplicationExitInfoBuilder;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
@@ -550,5 +553,143 @@ public class LauncherTest {
         assertFalse(summary.contains("P95"));
         assertTrue(SessionReport.parse(log + "\n" + SAMPLE).contains("P95 35 ms"));
         assertFalse(SessionReport.parse(log + "\n" + SAMPLE).contains("400 quadros"));
+    }
+
+    @Test @Config(application = App.class)
+    public void firstGameSharesLauncherProcessAndSecondUsesNewRuntime() throws Exception {
+        PerformanceProfile.PRESETS[3].apply(settings);
+        Intent first = GameLaunch.intent(context);
+        assertEquals(HellsGateActivity.class.getName(), first.getComponent().getClassName());
+        assertFalse(App.needsFreshRuntime(context));
+        App.markRuntimeStarted(context);
+        Intent next = GameLaunch.intent(context);
+        assertEquals(FreshGameActivity.class.getName(), next.getComponent().getClassName());
+        assertArrayEquals(first.getStringArrayExtra("arguments"), next.getStringArrayExtra("arguments"));
+        assertTrue(App.needsFreshRuntime(context));
+    }
+
+    @Test public void referenceLaunchLeavesSavedProfileAndSelectedDriverIntact() throws Exception {
+        PerformanceProfile.COMPARISON[1].apply(settings);
+        File driver = new File(context.getFilesDir(), "gpu_driver/libvulkan_freedreno.so");
+        driver.getParentFile().mkdirs();
+        Files.write(driver.toPath(), new byte[]{1});
+        settings.edit().putString("gpu_driver_library", driver.getName()).putString("gpu_driver_name", "Turnip")
+                .putBoolean("show_fps", true).putBoolean("gpu_timing", true).putBoolean("batch", true)
+                .putBoolean("protection_shadow", true).putBoolean("classic_render_passes", true)
+                .putString("aspect", "21:9").putString("sgsr_sharpness", "Sharp").putString("tu_debug", "sysmem")
+                .putString("upscaler", "SGSR 2").putBoolean("profiler", true).apply();
+        java.util.Map<String, ?> before = settings.getAll();
+        Intent test = GameLaunch.intent(context, true);
+        List<String> args = Arrays.asList(test.getStringArrayExtra("arguments"));
+        assertEquals(before, settings.getAll());
+        assertEquals("1280x720", test.getStringExtra("size"));
+        assertEquals("Turnip", test.getStringExtra("driver"));
+        assertFalse(test.getBooleanExtra("profiler", true));
+        assertTrue(args.get(2).contains("/reference-088/1280x720/"));
+        assertEquals(17, args.size());
+        assertTrue(args.contains("--vulkan_custom_driver=" + driver.getAbsolutePath()));
+        assertTrue(args.contains("--video_mode_refresh_rate=60"));
+        assertTrue(args.contains("--show_fps_overlay=false"));
+        assertTrue(args.contains("--gpu_timing=false"));
+        assertTrue(args.contains("--protection_shadow=false"));
+        assertTrue(args.contains("--present_effect=bilinear"));
+        assertTrue(args.contains("--present_sgsr_edge_sharpness=2.0"));
+        assertTrue(args.contains("--vulkan_dynamic_rendering=true"));
+        assertTrue(args.contains("--ultrawide_target_aspect=" + String.format(java.util.Locale.ROOT, "%.4f",
+                GamePaths.targetAspect(context, GamePaths.ASPECT_AUTO))));
+        assertFalse(args.stream().anyMatch(a -> a.contains("render_resolution") || a.contains("sysmem")));
+        List<String> regular = Arrays.asList(GameLaunch.intent(context).getStringArrayExtra("arguments"));
+        assertResolution(regular, "1120x630");
+        assertTrue(regular.contains("--vulkan_custom_driver_tu_debug=sysmem"));
+        assertTrue(regular.contains("--present_effect=sgsr2"));
+    }
+
+    @Test public void homeReferenceButtonUsesSameBootChecks() throws Exception {
+        makePair(GamePaths.game(context));
+        LauncherActivity a = Robolectric.buildActivity(LauncherActivity.class).setup().get();
+        View root = a.findViewById(android.R.id.content);
+        assertTrue(find(root, "Testar padrão oficial   ›").performClick());
+        Intent launch = shadowOf(a).getNextStartedActivity();
+        assertTrue(launch.getBooleanExtra("reference", false));
+        assertEquals("1280x720", launch.getStringExtra("size"));
+        assertSame(PerformanceProfile.PRESETS[0], PerformanceProfile.read(settings));
+    }
+
+    @Test public void reportsEarlyExitEvenWithoutASdkLogAndIgnoresStalePid() throws Exception {
+        org.robolectric.shadows.ShadowProcess.setPid(13445);
+        SessionReport.rotate(context);
+        SessionRecord.start(context, GameLaunch.intent(context, true));
+        int pid = android.os.Process.myPid();
+        long now = System.currentTimeMillis();
+        ActivityManager am = context.getSystemService(ActivityManager.class);
+        shadowOf(am).addApplicationExitInfo(ApplicationExitInfoBuilder.newBuilder()
+                .setTimestamp(now - 10000).setPid(pid).setProcessName(Application.getProcessName())
+                .setReason(ApplicationExitInfo.REASON_LOW_MEMORY).build());
+        shadowOf(am).addApplicationExitInfo(ApplicationExitInfoBuilder.newBuilder()
+                .setTimestamp(now + 1000).setPid(pid).setProcessName("different.process")
+                .setReason(ApplicationExitInfo.REASON_ANR).build());
+        String summary = SessionReport.read(context);
+        assertTrue(summary, summary.contains("1280x720"));
+        assertFalse(summary.contains("LOW_MEMORY"));
+        assertFalse(summary.contains("ANR"));
+        shadowOf(am).addApplicationExitInfo(ApplicationExitInfoBuilder.newBuilder()
+                .setTimestamp(now + 1500).setPid(pid).setProcessName(Application.getProcessName())
+                .setReason(ApplicationExitInfo.REASON_SIGNALED).setStatus(6).build());
+        summary = SessionReport.read(context);
+        assertTrue(summary, summary.contains("SIGNALED"));
+        assertTrue(summary.contains("status 6"));
+        assertFalse(summary.contains("Perda do dispositivo"));
+        SessionRecord.finished(context);
+        summary = SessionReport.read(context);
+        assertFalse(summary.contains("SIGNALED"));
+        assertTrue(summary.contains("Atividade finalizada"));
+    }
+
+    @Test public void previousCrashIsExportedSeparatelyFromTheNextAttempt() throws Exception {
+        File sdk = SessionReport.file(context);
+        sdk.getParentFile().mkdirs();
+        SessionRecord.start(context, GameLaunch.intent(context, true));
+        Files.write(sdk.toPath(), ("VK_ERROR_DEVICE_LOST\n" + SAMPLE).getBytes(StandardCharsets.UTF_8));
+        SessionReport.rotate(context);
+        PerformanceProfile.COMPARISON[1].apply(settings);
+        SessionRecord.start(context, GameLaunch.intent(context));
+        assertTrue(SessionRecord.hasPrevious(context));
+        assertTrue(SessionReport.read(context).contains("1120x630"));
+        assertFalse(SessionReport.read(context).contains("Perda do dispositivo"));
+        File file = new File(context.getCacheDir(), "previous.zip");
+        DiagLog.export(context, Uri.fromFile(file), true);
+        try (ZipFile z = new ZipFile(file)) {
+            assertNotNull(z.getEntry("dantes_inferno.log"));
+            String report = new String(z.getInputStream(z.getEntry("resumo.txt")).readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(report.contains("Perda do dispositivo"));
+            assertTrue(report.contains("1280x720"));
+            assertFalse(report.contains("1120x630"));
+            String details = new String(z.getInputStream(z.getEntry("partida.txt")).readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(details.contains("reference=true"));
+            assertFalse(details.contains("game_data_root"));
+            assertFalse(details.contains("user_data_root"));
+        }
+        SessionReport.rotate(context);
+        assertFalse(SessionReport.file(context, true).isFile());
+        assertTrue(SessionReport.read(context, true).contains("1120x630"));
+    }
+
+    @Test public void upgradingFromTestTenArchivesLegacyLogAndAndroidPointer() throws Exception {
+        File sdk = SessionReport.file(context);
+        sdk.getParentFile().mkdirs();
+        Files.write(sdk.toPath(), SAMPLE.getBytes(StandardCharsets.UTF_8));
+        byte[] previous = "content://media/external/downloads/100".getBytes(StandardCharsets.UTF_8);
+        Files.write(new File(context.getFilesDir(), "last-game-log.uri").toPath(), previous);
+        SessionReport.rotate(context);
+        assertArrayEquals(previous, SessionRecord.pointer(context, true).readFully());
+        assertFalse(SessionRecord.pointer(context, false).getBaseFile().exists());
+        assertTrue(SessionReport.read(context, true).contains("29.8 FPS"));
+        assertFalse(SessionReport.read(context).contains("29.8 FPS"));
+        LauncherActivity a = Robolectric.buildActivity(LauncherActivity.class).setup().get();
+        View root = a.findViewById(android.R.id.content);
+        find(root, "Diagnóstico").performClick();
+        find(root, "Exportar partida anterior").performClick();
+        Intent pick = shadowOf(a).getNextStartedActivity();
+        assertTrue(pick.getStringExtra(Intent.EXTRA_TITLE).contains("anterior-"));
     }
 }

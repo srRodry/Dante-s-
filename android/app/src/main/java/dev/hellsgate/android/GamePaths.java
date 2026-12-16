@@ -61,7 +61,10 @@ final class GamePaths {
      * anything wider widens the view. Auto follows the screen.
      */
     static double targetAspect(Context context) {
-        String option = prefs(context).getString("aspect", ASPECT_AUTO);
+        return targetAspect(context, prefs(context).getString("aspect", ASPECT_AUTO));
+    }
+
+    static double targetAspect(Context context, String option) {
         double aspect;
         switch (option) {
             case "16:9": return 0.0;

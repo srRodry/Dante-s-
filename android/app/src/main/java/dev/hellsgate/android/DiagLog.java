@@ -53,7 +53,7 @@ final class DiagLog {
             displayPath = "Download/HellsGate/" + name;
             // Only the game process writes the pointer. The launcher reads
             // it from disk even if Android killed the runtime during play.
-            android.util.AtomicFile pointer = sessionPointer(ctx);
+            android.util.AtomicFile pointer = SessionRecord.pointer(ctx, false);
             FileOutputStream dest = null;
             try {
                 dest = pointer.startWrite();
@@ -112,10 +112,6 @@ final class DiagLog {
         perf.start();
     }
 
-    private static android.util.AtomicFile sessionPointer(Context c) {
-        return new android.util.AtomicFile(new java.io.File(c.getFilesDir(), "last-game-log.uri"));
-    }
-
     static synchronized void startSession(boolean detailed) {
         if (out == null || running) return;
         running = true;
@@ -136,13 +132,17 @@ final class DiagLog {
     }
 
     static void export(Context c, Uri destination) throws java.io.IOException {
+        export(c, destination, false);
+    }
+
+    static void export(Context c, Uri destination, boolean previous) throws java.io.IOException {
         try (java.io.OutputStream raw = c.getContentResolver().openOutputStream(destination, "w")) {
             if (raw == null) throw new java.io.IOException("Destino indisponível");
             try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
                     new java.io.BufferedOutputStream(raw))) {
                 zip.setLevel(1);
                 byte[] block = new byte[65536];
-                java.io.File sdkLog = SessionReport.file(c);
+                java.io.File sdkLog = SessionReport.file(c, previous);
                 if (sdkLog.isFile()) {
                     try (java.io.FileInputStream input = new java.io.FileInputStream(sdkLog)) {
                         append(zip, "dantes_inferno.log", input, block);
@@ -150,7 +150,7 @@ final class DiagLog {
                 }
                 java.io.InputStream deviceLog = null;
                 try {
-                    Uri uri = Uri.parse(new String(sessionPointer(c).readFully(), StandardCharsets.UTF_8));
+                    Uri uri = Uri.parse(new String(SessionRecord.pointer(c, previous).readFully(), StandardCharsets.UTF_8));
                     if ("content".equals(uri.getScheme()) && MediaStore.AUTHORITY.equals(uri.getAuthority())) {
                         deviceLog = c.getContentResolver().openInputStream(uri);
                     }
@@ -158,8 +158,14 @@ final class DiagLog {
                 if (deviceLog != null) {
                     try (java.io.InputStream input = deviceLog) { append(zip, "android.txt", input, block); }
                 }
+                byte[] request = SessionRecord.details(c, previous);
+                if (request.length > 0) {
+                    zip.putNextEntry(new java.util.zip.ZipEntry("partida.txt"));
+                    zip.write(request);
+                    zip.closeEntry();
+                }
                 zip.putNextEntry(new java.util.zip.ZipEntry("resumo.txt"));
-                zip.write(SessionReport.read(c).getBytes(StandardCharsets.UTF_8));
+                zip.write(SessionReport.read(c, previous).getBytes(StandardCharsets.UTF_8));
                 zip.closeEntry();
             }
         }
@@ -181,7 +187,8 @@ final class DiagLog {
                     ctx.getPackageName(), 0, 5);
             line("--- previous process exits (newest first) ---");
             for (ApplicationExitInfo i : list) {
-                line(new Date(i.getTimestamp()) + " reason=" + i.getReason() + " status="
+                line(new Date(i.getTimestamp()) + " process=" + i.getProcessName() + " pid=" + i.getPid()
+                        + " reason=" + i.getReason() + " status="
                         + i.getStatus() + " importance=" + i.getImportance() + " pss="
                         + (i.getPss() >> 10) + "MB rss=" + (i.getRss() >> 10) + "MB desc="
                         + i.getDescription() + " (" + reasonName(i.getReason()) + ")");
@@ -192,7 +199,7 @@ final class DiagLog {
         }
     }
 
-    private static String reasonName(int r) {
+    static String reasonName(int r) {
         switch (r) {
             case ApplicationExitInfo.REASON_CRASH: return "JAVA_CRASH";
             case ApplicationExitInfo.REASON_CRASH_NATIVE: return "NATIVE_CRASH";
